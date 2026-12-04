@@ -48,6 +48,8 @@ def _fake_dataset(tmp_path, val_test_len=60, shuffle_seed=None):
             w.writerow(["clip_id", "article_id", "signer_id", "split"])
             for i, cid in enumerate(sorted(clips)):
                 w.writerow([cid, str(100 + i), f"P{i % 3}", split])
+    with open(d / "strict.csv", "w", newline="") as f:
+        csv.writer(f).writerow(["clip_id", "article_id", "signer_id", "split"])
     texts = {**train, **val, **test, "unused-clip": "Not in any manifest 123"}
     items = sorted(texts.items())
     if shuffle_seed is not None:
@@ -86,7 +88,7 @@ def test_split_and_ids_agree_with_manifests(tmp_path):
     d, videos, _ = _fake_dataset(tmp_path)
     _, rows, _ = _run(tmp_path, d, videos)
     want = {}
-    for split in ("train", "val", "test"):
+    for split in ("train", "val", "test", "strict"):
         with open(d / f"{split}.csv", newline="") as f:
             for r in csv.DictReader(f):
                 want[r["clip_id"]] = (r["article_id"], r["signer_id"], r["split"])
@@ -158,7 +160,7 @@ def test_missing_or_duplicate_clip_in_videos_stops_without_output(tmp_path):
 # ---------------------------------------------------------------- the real output
 def _manifest_rows():
     out = {}
-    for split in ("train", "val", "test"):
+    for split in ("train", "val", "test", "strict"):
         with open(MAN / f"{split}.csv", newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
                 out[r["clip_id"]] = (r["article_id"], r["signer_id"], r["split"])
@@ -231,6 +233,8 @@ def _big_dataset(tmp_path):
             w.writerow(["clip_id", "article_id", "signer_id", "split"])
             for i, cid in enumerate(sorted(clips)):
                 w.writerow([cid, str(100 + i), f"P{i % 5}", split])
+    with open(d / "strict.csv", "w", newline="") as f:
+        csv.writer(f).writerow(["clip_id", "article_id", "signer_id", "split"])
     videos = tmp_path / "videos.csv"
     with open(videos, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
@@ -312,7 +316,7 @@ def test_real_candidates_are_test_only_at_most_50_per_flag_and_agree_with_flags(
         assert rd.fieldnames == CAND_COLUMNS
         rows = list(rd)
     split_of = {}
-    for split in ("train", "val", "test"):
+    for split in ("train", "val", "test", "strict"):
         with open(MAN / f"{split}.csv", newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
                 split_of[r["clip_id"]] = split

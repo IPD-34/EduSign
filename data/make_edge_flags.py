@@ -1,7 +1,7 @@
 """Per-clip edge-case flags about the sentence text, for slicing eval results. Outputs contain NO text.
 
 Reads ONLY the 'video filename' and 'sentence text' columns of local/videos.csv (git-ignored dataset index) plus
-manifests/{train,val,test}.csv, and writes manifests/edge_text_flags.csv, one row per clip of the three manifests:
+manifests/{train,val,test,strict}.csv, and writes manifests/edge_text_flags.csv, one row per clip of the manifests:
     clip_id, article_id, signer_id, split      (copied from the manifests)
     has_digit       the sentence contains a digit (regex \\d: ASCII 0-9 and other Unicode decimal digits)
     has_acronym     the sentence contains a run of 2+ capital ASCII letters not touching other letters
@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-SPLITS = ("train", "val", "test")
+SPLITS = ("train", "val", "test", "strict")
 FIELDS = ["clip_id", "article_id", "signer_id", "split", "has_digit", "has_acronym", "long_sentence", "short_sentence"]
 DIGIT = re.compile(r"\d")
 ACRONYM = re.compile(r"(?<![A-Za-z])[A-Z]{2,}(?![A-Za-z])")

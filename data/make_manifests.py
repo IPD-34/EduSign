@@ -8,6 +8,7 @@ Output (manifests/{train,val,test}.csv): clip_id, article_id, signer_id, split
   article_id = numeric Wikipedia page id inside the filename: <hash>-<article_id>_<section>_<sentence>.mp4
   signer_id  = participant column (P0..P36)
 Split: by ARTICLE, seed 42, 80/10/10 (articles, not clips), so no article appears in two splits.
+Also writes manifests/strict.csv for all clips by P1 or P27. Their articles are removed from train.
 
 Also writes manifests/eval300.csv: 300 clips sampled uniformly at random (seed 42) from the test split, same columns.
 And nested train subsets manifests/train_{500,1k,2k,3k}.csv: train clip_ids sorted, shuffled once with seed 42, the
@@ -30,6 +31,7 @@ NAME_RE = re.compile(r"^\d+-(\d+)(?:&[^_]*)?_\d+_\d+\.mp4$")   # <hash>-<article
 FIELDS = ["clip_id", "article_id", "signer_id", "split"]
 EVAL_N = 300   # manifests/eval300.csv: uniform random sample of test clips, same seed
 SUBSETS = (("train_500", 500), ("train_1k", 1000), ("train_2k", 2000), ("train_3k", 3000))   # nested train subsets
+STRICT_SIGNERS = {"P1", "P27"}
 
 
 def read_index(path: Path):
@@ -69,9 +71,19 @@ def main():
     if len({r[0] for r in rows}) != len(rows):
         sys.exit("clip ids are not unique - not guessing, stopping.")
     parts = split_articles(r[1] for r in rows)
+    strict_articles = {aid for _, aid, sid in rows if sid in STRICT_SIGNERS}
+    if strict_articles & (parts["val"] | parts["test"]):
+        sys.exit("strict signer articles overlap val/test; refusing to change val/test")
+    strict_ids = {cid for cid, _, sid in rows if sid in STRICT_SIGNERS}
+    strict_rows = sorted((r for r in rows if r[2] in STRICT_SIGNERS), key=lambda r: r[0])
+    original_train_rows = sorted((r for r in rows if r[1] in parts["train"]), key=lambda r: r[0])
+    train_rows = [r for r in original_train_rows if r[1] not in strict_articles and r[2] not in STRICT_SIGNERS]
     OUT.mkdir(exist_ok=True)
     for split in ("train", "val", "test"):
-        sel = sorted((r for r in rows if r[1] in parts[split]), key=lambda r: r[0])
+        if split == "train":
+            sel = train_rows
+        else:
+            sel = sorted((r for r in rows if r[1] in parts[split]), key=lambda r: r[0])
         with open(OUT / f"{split}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(FIELDS)
@@ -81,6 +93,11 @@ def main():
             test_rows = sel
         elif split == "train":
             train_rows = sel
+    with open(OUT / "strict.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(FIELDS)
+        w.writerows((cid, aid, sid, "strict") for cid, aid, sid in strict_rows)
+    print(f"strict rows={len(strict_rows):6d} articles={len(strict_articles):4d} signers={len(STRICT_SIGNERS & {r[2] for r in strict_rows}):3d}")
     if len(test_rows) < EVAL_N:
         sys.exit(f"test split has only {len(test_rows)} clips, need {EVAL_N} for eval300 - not guessing, stopping.")
     sample = sorted(random.Random(SEED).sample(test_rows, EVAL_N), key=lambda r: r[0])   # uniform over clips, no replacement
@@ -92,10 +109,10 @@ def main():
 
     if len(train_rows) < SUBSETS[-1][1]:
         sys.exit(f"train split has only {len(train_rows)} clips, need {SUBSETS[-1][1]} - not guessing, stopping.")
-    shuffled = sorted(train_rows, key=lambda r: r[0])   # fixed starting order, then one shuffle
+    shuffled = list(original_train_rows)                # original train list, before strict filtering
     random.Random(SEED).shuffle(shuffled)
     for name, k in SUBSETS:
-        sub = shuffled[:k]
+        sub = [r for r in shuffled if r[0] not in strict_ids][:k]
         with open(OUT / f"{name}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(FIELDS)

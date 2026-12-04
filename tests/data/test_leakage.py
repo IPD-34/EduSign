@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MAN = ROOT / "manifests"
-SPLITS = ("train", "val", "test")
+SPLITS = ("train", "val", "test", "strict")
 
 
 def load(name):
@@ -32,6 +32,15 @@ def test_no_article_id_in_more_than_one_split():
     for a, b in combinations(SPLITS, 2):
         shared = values(a, "article_id") & values(b, "article_id")
         assert not shared, f"{a}/{b} share {len(shared)} article_ids, e.g. {sorted(shared)[:3]}"
+
+
+def test_strict_is_disjoint_by_clip_article_and_signer():
+    strict = load("strict")
+    assert strict and {r["signer_id"] for r in strict} <= {"P1", "P27"}
+    for other in ("train", "val", "test"):
+        rows = load(other)
+        for column in ("clip_id", "article_id", "signer_id"):
+            assert not values("strict", column) & {r[column] for r in rows}, f"strict/{other} share {column}"
 
 
 def test_signer_overlap_report():
@@ -94,7 +103,7 @@ def test_edge_candidates_are_inside_test_and_disjoint_from_train_and_val():
     assert all(r["split"] == "test" for r in rows), "candidate rows must carry split == test"
     not_test = sorted(i for i in ids if want[i] != "test")
     assert not not_test, f"{len(not_test)} candidates are outside the test split, e.g. {not_test[:3]}"
-    for other in ("train", "val"):
+    for other in ("train", "val", "strict"):
         shared = ids & values(other, "clip_id")
         assert not shared, f"{len(shared)} candidates also appear in {other}, e.g. {sorted(shared)[:3]}"
     assert ids <= values("test", "clip_id")
