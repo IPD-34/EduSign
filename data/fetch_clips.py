@@ -14,6 +14,7 @@ Needs: pip install remotezip. Licence: the dataset is non-commercial research on
 """
 import argparse
 import csv
+import os
 import random
 import re
 import sys
@@ -38,6 +39,17 @@ def read_ids(path):
     if bad:
         sys.exit(f"{path}: refusing unexpected clip_ids, e.g. {bad[:3]}")
     return ids
+
+
+def write_atomic(dest, data):
+    """Write to a per-process temp file, then rename, so <clip_id>.mp4 only ever exists complete."""
+    tmp = dest.with_name(f"{dest.name}.{os.getpid()}.part")
+    try:
+        tmp.write_bytes(data)
+        os.replace(tmp, dest)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def main():
@@ -72,7 +84,7 @@ def main():
             for attempt in range(3):
                 try:
                     data = rz.read(member)
-                    dest.write_bytes(data)
+                    write_atomic(dest, data)
                     nbytes += len(data)
                     ok += 1
                     break

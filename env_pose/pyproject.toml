@@ -21,4 +21,4 @@ dev = [
 ]
 
 [tool.uv]
-override-dependencies = ["opencv-python; sys_platform == 'never'"]
+override-dependencies = ["opencv-python; sys_platform == 'never'", "onnxruntime; sys_platform == 'never'"]
