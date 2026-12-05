@@ -58,7 +58,7 @@ Reported manual visual inspection of 5 clips passed: keypoints were observed on 
 ## Known issues and limitations
 
 - The Kaggle speed and 1k extraction numbers are reported documentation values, not current-machine reruns; the two-GPU speed-up is explicitly approximate.
-- The local pose inventory covers only 171 `train_3k` clips at the time of the reported check, not all 3,000 clips.
+- All 3,000 train_3k poses were extracted on Colab (T4) into 40 chunk zips and passed check_poses.py per chunk; pose IDs in the zips hash-match manifests/train_3k.csv (3,000 unique, 0 missing, 0 extra, 0 partial zips; reported, not re-run locally). Coordinate-range warnings were not totalled across chunks.
 - The strict set is signer-disjoint for P1 and P27 relative to the other generated splits, but it contains only two signers and four articles. Generalisation beyond these signers is unverified.
 - Coordinate-range warnings are retained for investigation and do not by themselves indicate invalid extraction.
 - The data card does not establish model quality, signer generalisation, browser deployment feasibility, or legal clearance beyond the documented licence constraints; those items remain unverified unless separately reported.
