@@ -1,204 +1,288 @@
-# Phase 3 Kaggle setup (real execution not verified)
+# Kaggle setup — Phase 3b (2026-12-06)
 
-No local network downloads, real checkpoint loading, RTMW extraction, inference
-or training were run for Phase 3. Tests use CPU mocks. Real Kaggle paths and
-input availability are **UNKNOWN** until the operator supplies them in the YAML.
+No real model loading, inference, extraction, training or downloads were run locally.
+Operator-verified Kaggle facts below are treated as supplied; local filesystem and
+CPU/mock checks are distinguished from real Kaggle verification.
 
-## Private inputs and prohibited uploads
+## Verified input layout
 
-Prepare private inputs through the Kaggle UI using only material you are allowed
-to use: the repo zip **without data/artifacts**, existing base checkpoint, local
-mT5 assets, Uni-Sign source, ID-only manifests, and local RTMW detector/pose ONNX
-weights needed by P1. Preserve licenses: Uni-Sign CC-BY-NC-4.0 and STEM non-commercial.
-Do not upload or put videos, pose arrays, `.pkl`, predictions or reference sentence
-text into a Kaggle Dataset, repo zip, or saved notebook output. Private visibility
-does not change this rule. Do not zip the working directory wholesale.
+The operator supplied these paths. They appear only in YAML or documented env
+defaults, never in Python implementation code:
 
-The cache is session-only, outside the selected saved-output directory and outside
-all configured input paths. Before saving/exporting notebook outputs, remove it
-with `--finalize`; export only the saved-output directory. Whether Kaggle's current
-UI captures other working paths is **UNKNOWN** here: verify the output inventory
-before saving. No automatic Dataset creation/upload/push exists in this code.
+| Input | Operator-verified location |
+|---|---|
+| Updated data-free repo | `/kaggle/input/datasets/manasi1s/edusign-kaggle/edusign_kaggle` |
+| Uni-Sign | `/kaggle/input/datasets/manasi1s/edusign-unisign/edusign-unisign` |
+| mT5 | `pretrained_weight/mt5-base` inside that Uni-Sign directory |
+| OpenASL checkpoint | `/kaggle/input/datasets/manasi1s/edusign-ckpt/edusign-ckpt/openasl_pose_only_slt.pth` |
+| ONNX directory | `/kaggle/input/datasets/hehehhehee/rtmw-lightweight/` |
+| Detector filename | `yolox_tiny_8xb8-300e_humanart-6f3252f9.onnx` |
+| Pose filename | `rtmw-dw-l-m_simcc-cocktail14_270e-256x192_20231122.onnx` |
 
-## Notebook and environment settings
+Refresh the private repo input with this revision first. Existing uploaded revision
+identity is UNKNOWN. Do not upload videos, poses, pickles, predictions, session cache
+or sentence text. Private inputs contain code, ID manifests and authorized model
+assets only. Preserve Uni-Sign CC-BY-NC-4.0 and STEM non-commercial restrictions.
 
-Select a CUDA GPU in the notebook UI. Current accelerator choices, quota and time
-limits are **UNKNOWN**; set `limit_seconds` and `reserve_seconds` from the actual
-session policy. The sample's one-hour limit and two-minute reserve are explicit
-operator policy examples, **not** claims about Kaggle limits. Fetching selected
-STEM clip members needs Internet enabled; preattached model weights do not need
-downloads. The runner never installs packages or downloads model weights.
-
-The runner prints torch/Transformers/PEFT/numpy/sacrebleu versions and checks all
-pins recursively from `requirements-kaggle.txt`. A mismatch stops before fetching
-or model setup. The inspected local environment differs (e.g. torch 2.11.0+cu128
-versus target 2.1.1+cu121); dry-run reports differences but continues with mocks.
-Do not infer that this target stack is Kaggle-compatible: that remains **UNKNOWN**.
-Prepare/resolve the environment before running; no guessed pip commands are supplied.
-P1 extraction dependencies are specified separately in `env_pose/pyproject.toml`;
-their compatibility in a combined Kaggle kernel is also **UNKNOWN**. Missing
-remotezip/cv2/rtmlib/onnxruntime fails rather than choosing an invented fallback.
-
-## One YAML and every required input
-
-Use `experiments/kaggle_smoke.yaml` for train, or `experiments/kaggle_eval300.yaml`
-for eval. Each contains the complete nested `run` configuration; no secondary run
-YAML is generated. Resolve its environment-backed path fields or edit them to
-actual paths in that same YAML:
-
-- `working_root` (`EDUSIGN_SESSION_WORKING_ROOT`): designated temporary session
-  working directory. `cache_root` is a strict child, never an input/Dataset path.
-- `output_root` (`EDUSIGN_SAVED_OUTPUT`): separate adapter/JSON saving directory.
-- `kaggle_input_root` (`EDUSIGN_KAGGLE_INPUT_ROOT`): actual read-only input root.
-- `kaggle_inputs.unisign_dir` (`EDUSIGN_INPUT_UNISIGN`): actual checkout directory,
-  including `run_batch_unisign.py`, `models.py`, `datasets.py`, `utils.py`,
-  `config.py`, `stgcn_layers/`, other imported local modules and all local mT5 assets.
-- `kaggle_inputs.checkpoint` (`EDUSIGN_INPUT_CHECKPOINT`): existing OpenASL pose-only
-  checkpoint containing the base `model` state dictionary.
-- `kaggle_inputs.det_model` and `.pose_model` (`EDUSIGN_INPUT_DET_MODEL`,
-  `EDUSIGN_INPUT_POSE_MODEL`): existing local ONNX files, passed to the inspected
-  `data.extract_rtmw.build_extractor`; neither is guessed/downloaded.
-- `kaggle_inputs.references` (`EDUSIGN_INPUT_REFERENCES`): an **existing authorized**
-  reference CSV; source availability is UNKNOWN (see below). No CSV is created.
-- Eval additionally needs `run.adapter_path` (`EDUSIGN_EVAL_ADAPTER`): existing
-  matching `best_adapter.pt`, either the actual same-session training output or
-  an already authorized input. This is an explicit read path, not a new upload.
-  Do not invent a Dataset input location for a nonexistent adapter.
-- Repo metadata: smoke needs `manifests/train_500.csv`, `train.csv`, `val.csv`,
-  `eval300.csv`; eval needs `manifests/eval300.csv` and `manifests/train.csv`.
-  These are ID-only files; current eval300 is the main held-out set.
-- `requirements-kaggle.txt` and its included `requirements-local.txt` are read,
-  not installed. `data/fetch_clips.py`, `data/extract_rtmw.py`, `train/train_lora.py`,
-  `eval/run_eval.py`, `core/` and `eval/` must be present from this repo.
-
-Input paths can be relative to `kaggle_input_root` or absolute **within** it.
-Nothing assumes a Kaggle mount slug. Model output and extraction paths are
-overridden from the validated layout, never taken from an unsafe run field.
-`clips_url: null` reuses the actual `data/fetch_clips.py.DEFAULT_URL`; an explicit
-URL may be supplied in the YAML. Fetching reuses `RemoteZip`/`write_atomic` from
-that script. Extraction reuses P1 `build_extractor`, `extract_clip` and CUDA check.
-
-## Exact Python commands (later on Kaggle, repo root)
-
-After providing the YAML fields/environment variables above:
+Use a writable code copy to build env_pose; the input mount is read-only. Set
+`EDUSIGN_WORK_REPO` to a writable session directory chosen by the operator:
 
 ```bash
-python -B notebooks/kaggle_run.py experiments/kaggle_smoke.yaml
-python -B notebooks/kaggle_run.py experiments/kaggle_eval300.yaml
+export EDUSIGN_REPO_INPUT=/kaggle/input/datasets/manasi1s/edusign-kaggle/edusign_kaggle
+python -c 'import os,shutil; shutil.copytree(os.environ["EDUSIGN_REPO_INPUT"], os.environ["EDUSIGN_WORK_REPO"], dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git",".venv*","__pycache__","*.mp4","*.pkl","*.pth","*.pt","*.onnx","*.npy","*.npz"))'
+cd "$EDUSIGN_WORK_REPO"
 ```
 
-Each command requires the complete input list above for its mode. Fetch/extraction
-only cover the selected manifest IDs (smoke: 500 train + fixed validation subset;
-eval: eval300). All pose/video paths stay in `cache_root`; saved output permits
-only `best_adapter.pt` and JSON. Epoch/interrupted optimizer checkpoints stay in
-the session cache, not the saving folder. Final evaluation remains beam 4,
-100 new tokens, fp32, deterministic seed and frame cap 256.
+Inputs: the updated data-free repo directory and the actual writable destination.
+This copies code/ID manifests, not model weights or licensed media. The `data/`
+directory contains P1 scripts and must remain in the copy.
 
-The script also supports notebook-cell use without shell flags:
+## Two environments, never mixed
 
-```python
-from notebooks.kaggle_run import main
-main([config_path])
+Training: Python 3.11, torch 2.11.0+cu128, transformers 4.40.0, tokenizers 0.19.1,
+peft 0.10.0, numpy 1.26.4, sacrebleu 2.6.0, rouge-score 0.1.2, pyyaml 6.0.3,
+pytest 8.2.2, accelerate 1.16.0, huggingface-hub 0.36.2. These are the
+operator-verified pins in requirements-local.txt and requirements-kaggle.txt.
+The runner checks Python 3.11 and every pinned package, reports differences,
+and stops before real work. No automatic pip installs occur in the runner.
+
+The local inspected environment has accelerate **1.15.0**, so a real local
+admission would fail against **1.16.0**. Dry-run still uses CPU mocks.
+Do not silently change the operator's verified pin to match local software.
+
+Optional/unverified training versions excluded from the pin check: torchvision,
+sentencepiece, timm, einops, pandas, rouge, safetensors, packaging, setuptools,
+wheel, tqdm, Pillow, decord, deepspeed and remaining transitive dependencies. Some are needed by
+Uni-Sign imports. Their compatibility is UNKNOWN until checked in the actual
+training venv; no versions are guessed. The code rejects imports of cv2, rtmlib
+and onnxruntime in the training process. Restart in a fresh training process if
+a notebook kernel has already imported extraction libraries.
+
+For an already prepared operator training venv, use it directly. If creating one,
+set `EDUSIGN_PY311` to the actual Python 3.11 executable and
+`EDUSIGN_TRAIN_VENV` to its desired directory. Interpreter mount paths and an
+approved CUDA wheel index, if needed, are UNKNOWN here. The verified venv flags
+permit inheriting the existing operator CUDA/optional stack without guessing
+versions:
+
+```bash
+"$EDUSIGN_PY311" -m venv --system-site-packages "$EDUSIGN_TRAIN_VENV"
+"$EDUSIGN_TRAIN_VENV/bin/python" -m pip install -r requirements-kaggle.txt
 ```
 
-`config_path` is the operator's actual YAML pathname. This call was not run for
-real data locally. For CPU/mock verification only:
+Inputs: actual Python 3.11/base environment, both requirements files, and package
+availability. If CUDA wheels are not already available, use only an
+operator-verified index, with pip's verified flag (URL deliberately not guessed):
+
+```bash
+"$EDUSIGN_TRAIN_VENV/bin/python" -m pip install --extra-index-url "$EDUSIGN_VERIFIED_TORCH_INDEX" -r requirements-kaggle.txt
+```
+
+These are later setup commands, not commands run locally. Inherited package
+visibility does not authorize importing extraction libraries in training.
+
+Extraction: env_pose is Python 3.10, built with the existing P1 project:
+
+```bash
+uv sync --project env_pose
+export EDUSIGN_POSE_PYTHON="$EDUSIGN_WORK_REPO/env_pose/.venv/bin/python"
+```
+
+Inputs: `env_pose/pyproject.toml`, its existing `uv.lock`, uv and a compatible
+Python 3.10. Operator verified: onnxruntime-gpu 1.22.0, rtmlib 0.0.16,
+remotezip 0.12.3, opencv-contrib-python 4.9.0.80, pandas 2.1.4 and numpy 1.26.4.
+No extraction package is imported into training. uv sync installs packages only
+when the operator runs it later; it was not run here.
+
+The runner asks the configured extraction interpreter for `site.getsitepackages()`,
+keeps paths belonging to that venv, discovers `nvidia/*/lib`, and prepends them
+to the inherited LD_LIBRARY_PATH for child processes. It does not resolve the
+venv interpreter symlink into the system Python and lose its venv root.
+Missing library directories cause failure instead of a silent CPU run.
+
+One batch child invokes the actual P1 `data/extract_rtmw.py` CLI with inspected
+`--manifest --clips --out --device cuda --det-model --pose-model`.
+New optional `--timing-json` and `--time-budget-seconds` are implemented in that
+script: ID/timing/provider attestation plus a cooperative stop between clips.
+P1 `build_extractor` already warms the sessions and calls `assert_on_cuda`
+**before the first clip**. Both active detector and pose provider lists must
+start with CUDAExecutionProvider. CPU fallback exits nonzero, before extracting
+any clip; parent code rejects absent/CPU attestations and partial completion.
+RTMW is initialized once per batch, not once per clip.
+
+## Session paths, references, and variables
+
+Choose actual values for:
+
+- `EDUSIGN_SESSION_WORKING_ROOT`: temporary session working directory.
+- `EDUSIGN_SAVED_OUTPUT`: a separate adapter/JSON saving directory.
+- `EDUSIGN_POSE_PYTHON`: the extraction interpreter from above.
+- `EDUSIGN_SESSION_LIMIT_SECONDS`: operator's actual wall-clock budget.
+- `EDUSIGN_SESSION_RESERVE_SECONDS`: reserve covering the longest uninterruptible
+  operation plus checkpoint save/cleanup. That worst-case duration is UNKNOWN.
+- `EDUSIGN_EVAL_ADAPTER`: existing matching adapter path, **adapter variants only**.
+
+All real commands must receive these variables or equivalent YAML edits. No
+Kaggle session limit or writable mount path is assumed. All input model paths
+are already fields in the supplied YAMLs.
+
+`reference_temp_dir` is an explicit YAML folder strictly inside session cache.
+`references_path: null` means fetch selected references there using P1's existing
+`data/fetch_references.py` logic in the env_pose subprocess. If the operator
+already has an authorized CSV in that temporary folder, set `references_path`
+to it; it takes priority and must cover the selected IDs. No reference path is
+accepted inside saved output or any Kaggle input, even as a read-only input.
+Do not mount reference sentences as a Dataset.
+
+The helper normally checks `git check-ignore`. The Kaggle copy has no .git, so
+the smallest explicit exception is `--allow-session-temp`, which requires
+`--session-temp-dir --saved-output-dir --input-root` and refuses overlapping
+paths. Default local git-ignore behavior remains unchanged. The runner invokes
+this confined mode; it never prints or logs child reference content. Only
+counts/IDs are used for admission. The current source remains the selected
+`ASL_STEM_Wiki/videos.csv` member inside the existing fetch code's remote zip.
+Actual network availability/access on a future run is UNKNOWN.
+
+Reference CSVs, including partial files, stay under cache and are deleted by
+`--finalize`. Cache is also git-ignored by the `edusign-session-cache/` rule.
+Hash receipts and final names are required before reusing video/pose files;
+partial or unreceipted final files are not reused by P1's exists-only skip.
+Saved output allows only `best_adapter.pt` and JSON. Epoch/optimizer state stays
+in the cache. Never save/export/upload the cache as notebook output or a Dataset.
+
+## Exact later commands and inputs
+
+From the writable repo copy, using the actual training interpreter:
+
+```bash
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300_zero_shot.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_smoke.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_strict_zero_shot.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_strict.yaml
+```
+
+Every command needs: its single YAML, requirements files, updated repo source,
+Uni-Sign source/local mT5 assets, OpenASL base checkpoint, ONNX detector/pose
+weights, env_pose interpreter/site-packages, temporary/saved directory settings,
+and Internet for fetching selected clips/references. Extra per-command inputs:
+
+| Config | ID inputs | Adapter |
+|---|---|---|
+| kaggle_eval300_zero_shot.yaml | eval300.csv and full train.csv | None, adapter_path null |
+| kaggle_smoke.yaml | train_500.csv, train.csv, val.csv, eval300.csv | None (stage 1) |
+| kaggle_eval300.yaml | eval300.csv and full train.csv | EDUSIGN_EVAL_ADAPTER |
+| kaggle_strict_zero_shot.yaml | strict.csv and full train.csv | None, adapter_path null |
+| kaggle_strict.yaml | strict.csv and full train.csv | EDUSIGN_EVAL_ADAPTER |
+
+All manifest filenames above are under `manifests/`. Sources/shapes, fp32,
+beam 4, max 100 tokens and deterministic cap 256 are unchanged. Base-only eval
+was already supported by `eval/run_eval.py`'s conditional adapter load and is
+now explicit in notebook configs/tests. No real baseline scores are reported.
+
+Use distinct saved-output directories for different profiles, or explicitly
+choose whether replacing the previous best adapter/summary is intended. The
+session cache can be reused; checkpoint discovery is isolated by profile.
+Rerun the same command in the same session for atomic epoch/interrupted resume.
+Evaluation without persisted predictions must restart inference after a stop;
+finished extraction cache remains reusable. Deadlines are cooperative, not GPU
+pre-emption: a single long operation can consume the reserve.
+
+Before saving notebook outputs, finalize each configured cache:
+
+```bash
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_smoke.yaml --finalize
+```
+
+Input: the same configured YAML. It validates cache/reference bounds then removes
+cache, including all reference text, media, poses and optimizer state; permitted
+saved adapter/JSON output remains. Kaggle UI output selection and cross-session
+persistence remain team/supervisor decisions; fallback is re-extraction each session.
+
+## Measured extraction planning, not Kaggle-limit guesses
+
+Operator T4 measurement: **about 8.39 seconds/clip**, one GPU, cap 256. Derived
+nominal extraction-only estimates (not new local measurements):
+
+| Work | Clips | Seconds | Minutes |
+|---|---:|---:|---:|
+| 500 train + 100 validation | 600 | 5034 | 83.90 |
+| eval300 | 300 | 2517 | 41.95 |
+| official strict | 468 | 3926.52 | 65.442 |
+
+Add network fetching, Python/RTMW initialization, training/validation/bootstrap
+and save/cleanup time; these overheads are UNKNOWN until measured. A one-hour
+budget cannot cover smoke extraction alone at this rate. Kaggle's own session
+limit is UNKNOWN. Do not use the mean clip time as a worst-case reserve bound.
+Real timing JSON/budget generation remains measured-only; no fabricated GPU
+timings or budget report were produced locally.
+
+## Official strict set and retained legacy files
+
+Verified `manifests/strict.csv`: **468 clips, P27=443, P1=25**, split label
+`strict`, no clip/article/signer overlap against train, val, test or eval300.
+The reader now accepts this split only with a full-train guard, including signer
+exclusion. Strict configs use `small_group_n: 30`; P1's 25-clip row is warned.
+
+`experiments/gate_g1_strict.yaml` points to official strict.csv. The old
+`gate_g1_strict_PROVISIONAL.yaml` filename is retained but redirected to the
+official manifest; prefer the new filename. Nothing below was deleted:
+
+- `manifests/strict_signer_disjoint_PROVISIONAL.csv`
+- `docs/g1_strict_PROVISIONAL.json`
+- `docs/g1_strict_PROVISIONAL.md`
+- `experiments/gate_g1_strict_PROVISIONAL.yaml`
+
+The old empty-set count reports are historical, not current official counts.
+P1 owns the official split. No metrics were recomputed for it locally.
+
+## Uni-Sign config import and absent data/out/demo
+
+The inspected `models.py` imports `config.mt5_path`; `datasets.py` imports
+`config.rgb_dirs/pose_dirs`. Thus config.py **is evaluated at module import**.
+In the inspected copy it assigns strings/dictionaries, not opens data files.
+Offline `S2T_Dataset.__init__` calls `utils.load_dataset_file`; our manifest
+wrapper instead uses `S2T_Dataset_online`, whose constructor does not load label
+files. The old `data/...` path strings were not removed or edited.
+The actual online path needs local mT5 assets; it does not require data/out/demo
+folders merely to import the modules. Byte identity with a future mounted
+Uni-Sign revision remains UNKNOWN; this finding refers to the inspected source.
+
+## Local checks only
 
 ```bash
 python -B notebooks/kaggle_run.py experiments/kaggle_smoke.yaml --dry-run
+python -B -m pytest -p no:cacheprovider --cpu-synthetic-only --mock-session-only --no-artifact-files -q
+python -B -m pytest -p no:cacheprovider tests/data/test_leakage.py -q
 ```
 
-Dry-run reads the YAML/version pins, then mocks manifests, fetch, extraction,
-training/evaluation and outputs. Its two synthetic clips and completion cache
-exist only in memory. It writes no media, poses, weights, predictions or sentence
-text. GPU-hours and memory are null, not fabricated measurements. It prints
-`dry_run_complete`; environment differences do not admit a real run.
+Dry-run is CPU/in-memory, uses mock time-budget policy rather than guessing the
+unresolved real limit, and writes no media, poses, checkpoints or sentence text.
+Subprocess tests execute a fake interpreter script that emits numeric/ID-only JSON,
+not RTMW. CUDA/CPU provider branches, nonzero exits, partial output, LD path
+construction, reference bounds/finalization and null adapters are tested with mocks.
 
-Rerun the same real command in the same live session to reuse hash-verified cache
-entries and auto-resume the newest complete epoch/interrupted `.pt` checkpoint.
-`.part`/`.tmp` files are never reused. Interrupted train checkpoints include the
-next safe accumulation boundary, optimizer/RNG state and phase. Validation restarts
-from its fixed subset; no prediction text is persisted. Evaluation interrupted
-before metrics must restart evaluation; only its extracted pose cache is reused.
+### Pytest exit check (2026-12-06)
 
-The deadline is cooperative: checks occur between clips, gradient-accumulation
-windows and validation batches. Reserve must exceed the longest uninterruptible
-operation; that duration is UNKNOWN until measured. An ongoing network read or
-GPU forward cannot be pre-empted by these checks. Every completed epoch and a
-deadline-interrupted training state are saved atomically inside the session cache.
+The full CPU/mock/no-artifact command above: **170 passed, 91 skipped**, zero
+failures and zero collection errors, in 122.60 seconds. Skips preserve the local
+no-model/no-artifact rule. Legacy real-artifact tests now include the official
+strict split when checking the already committed ID-only flags; no manifests or
+flag data were changed.
 
-Before notebook saving/export, remove the temporary cache (this loses same-session
-resume state and forces re-extraction next time):
+### Leakage exit check
 
-```bash
-python -B notebooks/kaggle_run.py experiments/kaggle_smoke.yaml --finalize
-```
+**8 passed** in 5.06 seconds, including official strict clip/article/signer
+disjointness against train, val, test and eval300.
 
-Inputs: that same configured YAML. This command validates the layout and deletes
-only `cache_root`, retaining saved adapter/JSON output. Use the corresponding eval
-YAML if it selected another cache. Do not export the cache in place of finalizing.
+### Dry-run exit check
 
-## Reference ground truth — UNKNOWN source availability
+Exit 0; `status: dry_run_complete`, `n_clips: 2`, `gpu_count: 0`,
+`gpu_hours: null`, `peak_gpu_mem_mb: null`. Fetch/extraction/epoch events were
+mocked. The real installed-version comparison reported only accelerate
+1.15.0 versus required 1.16.0; a non-dry run would stop on this mismatch.
+All other 11-pin stack entries match locally (Python 3.11.0); requirements retain
+the operator-verified Kaggle versions. No packages were installed or downloaded.
 
-`eval/run_eval.py:read_references` reads existing `clip_id,reference` or
-`video filename,sentence text` CSV. Such licensed sentence data is not in the
-tracked repo. The inspected options are: an already authorized mounted CSV; the
-external file formerly configured by local baseline YAMLs; or the remote zip
-member `ASL_STEM_Wiki/videos.csv` used by `data/fetch_references.py`.
-That helper can select references through `open_videos_csv`/`select_references`,
-but its CLI writes sentence CSVs and is **not** called by this runner. An in-memory
-remote-reference integration is **not implemented**. No sentence source is invented
-or newly uploaded. Without an authorized existing CSV, real train/eval is blocked.
-
-## Timing and measured-only budget
-
-The saved `timing.json` appends a `runs` list across same-output invocations. Each
-run logs per-clip extraction seconds, complete/interrupted epoch seconds, tracked
-flow wall time, allocated visible GPU count, torch peak memory and GPU-hours.
-Tracked GPU-hours are wall seconds times visible allocated GPUs / 3600, not a
-utilization estimate. ONNX Runtime memory is outside torch's allocator and remains
-UNKNOWN. The first extraction sample includes RTMW model initialization/warm-up.
-Cache hits are not extraction timing samples. Profile signatures prevent mixing
-different run settings/clip selections in a later budget.
-
-Supply a future `budget_plan` list in the YAML before collecting measurements.
-Each entry needs `name`, `profile` (exact measured profile), `extraction_clips`
-and `epochs` (operator-selected integer counts). No counts or timings are guessed
-by the generator. It uses mean observed clip and complete-epoch seconds on the same
-profile/hardware, discloses excluded overhead, and rejects dry-run data or missing
-samples/plans. Actual measurement representativeness is not guaranteed.
-
-```bash
-python -B scripts/make_budget.py --timings "$EDUSIGN_SAVED_OUTPUT/timing.json" --out docs/budget.md
-```
-
-Inputs: actual real-run timing JSON(s), including an explicit future plan and the
-needed extraction/epoch samples. No budget report was generated locally: real
-measurements are missing, so values remain UNKNOWN rather than placeholders.
-
-## Kaggle CLI and metadata templates — NOT VERIFIED
-
-No local `kaggle` executable/package was found (`Get-Command` and Python package
-discovery checked). Network access is forbidden for this task, so official CLI
-help/schema could not be checked. **Kaggle CLI upload flags and kernel/dataset
-metadata JSON schemas are UNKNOWN**; no guessed upload commands or JSON keys are
-provided. Use the UI with private visibility until the CLI/schema is verified.
-
-`notebooks/kernel-metadata.template.txt` and `dataset-metadata.template.txt` are
-private-visibility **human checklists**, not CLI-ready JSON. Converting them into
-verified `kernel-metadata.json`/`dataset-metadata.json` remains NOT DONE. Do not
-submit them as API payloads.
-
-## Stage 2 scope and persistence decision
-
-`core/adapters.py:auxiliary_modules` iterates **all four** entries of
-`model.fusion_gcn_modules`, unfreezing `layer0_2` for each. Left/right alias the same
-module (`Uni_Sign`, `models.py:95–97`), so this yields **three unique** trained
-last blocks, not only one part. The temporal-chain construction is in
-`stgcn_layers/stgcn_block.py:STGCNChain/get_stgcn_chain` (inspected in Phase 2).
-
-**Open item:** where saved adapters/metrics persist between Kaggle sessions awaits
-the team and supervisor. No automatic Dataset upload is authorized or implemented.
-Fallback: retain only permitted adapter/JSON outputs through the agreed mechanism,
-discard the cache, and re-extract each session. Full optimizer resume is currently
-same-session only; cross-session persistence and reference access remain UNKNOWN.
+Kaggle CLI metadata JSON schemas/upload flags remain UNKNOWN and unverified;
+existing text checklists are not CLI-ready. No Kaggle CLI upload commands are used.

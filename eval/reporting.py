@@ -46,13 +46,20 @@ def read_manifest(path, limit=None, train_manifest=None):
             raise ValueError(f"manifest needs {sorted(needed)}")
         rows = [dict(row, clip_id=clip_id(row["clip_id"])) for row in reader]
     unique_rows(rows, "clip_id")
-    if any(r["split"] not in ("test", "val") for r in rows):
-        raise ValueError("evaluation manifest must contain only held-out test/val clips")
+    if any(r["split"] not in ("test", "val", "strict") for r in rows):
+        raise ValueError("evaluation manifest must contain only held-out test/val/strict clips")
     if any(not r[g].strip() for r in rows for g in GROUPS):
         raise ValueError("manifest has missing signer/article metadata")
     if train_manifest is not None:
         from core.splits import guard_eval
         guard_eval(rows, train_manifest)
+    if any(r["split"] == "strict" for r in rows):
+        if train_manifest is None:
+            raise ValueError("strict split requires full-train clip/article/signer guards")
+        from core.splits import read_rows
+        train_signers = {r["signer_id"] for r in read_rows(train_manifest)}
+        if {r["signer_id"] for r in rows} & train_signers:
+            raise ValueError("strict split overlaps training by signer_id")
     if limit is not None:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= len(rows):
             raise ValueError("manifest limit must be a positive integer <= manifest size")

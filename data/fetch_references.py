@@ -28,6 +28,19 @@ TEXT_COL = "sentence text"
 FIELDS = ["clip_id", "reference"]
 
 
+def validate_session_output(path, session_temp, saved_output, input_roots):
+    """Explicit no-.git session mode, confined to non-exported temporary storage."""
+    if not session_temp or not saved_output or not input_roots:
+        raise ValueError("session mode requires temporary, saved-output and input-root paths")
+    path, temp, saved = (Path(p).resolve() for p in (path, session_temp, saved_output))
+    if path.suffix != ".csv" or path == temp or not path.is_relative_to(temp):
+        raise ValueError("references must be a CSV strictly inside session temporary folder")
+    for root in [saved, *(Path(p).resolve() for p in input_roots)]:
+        if temp.is_relative_to(root) or root.is_relative_to(temp) or path.is_relative_to(root):
+            raise ValueError("references/session temp must be outside saved output and all inputs")
+    return path
+
+
 def is_gitignored(path):
     """True only if git confirms `path` is ignored. Anything else (not ignored, tracked, outside the repo, no git) is False."""
     try:
@@ -89,9 +102,15 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, default=ROOT / "local" / "references.csv",
                     help="output CSV (clip_id,reference); must be git-ignored (default local/references.csv)")
     ap.add_argument("--url", default=DEFAULT_URL, help="ASL_STEM_Wiki.zip URL (default: as in fetch_clips.py)")
+    ap.add_argument("--allow-session-temp", action="store_true", help="explicit confined session mode without .git")
+    ap.add_argument("--session-temp-dir", type=Path)
+    ap.add_argument("--saved-output-dir", type=Path)
+    ap.add_argument("--input-root", action="append", type=Path)
     args = ap.parse_args(argv)
 
-    if not is_gitignored(args.out):
+    if args.allow_session_temp:
+        validate_session_output(args.out, args.session_temp_dir, args.saved_output_dir, args.input_root)
+    elif not is_gitignored(args.out):
         sys.exit(f"refusing to write to {args.out}: git does not report it as ignored, and the references contain "
                  f"sentence text that must never be committed. Use a path under local/ (see .gitignore).")
     ids = read_manifest_ids(args.manifest)

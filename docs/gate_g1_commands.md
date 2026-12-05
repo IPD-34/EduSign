@@ -9,20 +9,25 @@ run in this phase. The new code reads **existing** predictions/metrics only.
 |---|---:|---:|---:|---:|
 | `manifests/eval300.csv` | 300 | 27 | 27 | 0 |
 | `manifests/test.csv` | 6506 | 32 | 32 | 0 |
-| `manifests/train.csv` | 53328 | 37 | — | — |
+| `manifests/train.csv` | 52860 | 35 | — | — |
+| `manifests/strict.csv` | 468 | 2 | 0 | 0 |
 
 The plan's 33-of-35 interpreter overlap does not match these manifests. The
 actual full-test overlap is **32 of 32**, and eval300 is **27 of 27**. `test.csv`
 is the existing held-out-article evaluation manifest (its articles are disjoint
 from training); eval300 is a subset, so results on them are not independent.
 `val.csv` is also article-held-out, but used for model selection, not proposed as
-an independent final G1 test. No official strict signer file was found.
+an independent final G1 test. The official strict set is now `strict.csv`:
+P27 has 443 clips and P1 has 25. It has no clip, article or signer overlap with
+train, val, test or eval300. Its split label is `strict`. Per-signer tables use
+a small-group threshold of 30, so P1 receives a warning.
 
-The provisional strict filter of full `test.csv` has **0 clips, 0 signers**.
+The historical provisional strict filter of full `test.csv` has **0 clips, 0 signers**.
 `manifests/strict_signer_disjoint_PROVISIONAL.csv` therefore has only the four
 column headers. Its counts-only JSON/Markdown at
 `docs/g1_strict_PROVISIONAL.json`/`.md` says FAIL/UNUSABLE; no G1 scores were
-computed for it. P1 owns the official strict set. Do not evaluate or claim G1
+computed for it. These old PROVISIONAL files are retained for operator cleanup.
+Do not evaluate or claim G1
 success on this empty set. A set below 30 clips is also marked unusable.
 
 Reproduce **counts/ID filtering only**, with no prediction/model input:
@@ -113,17 +118,17 @@ include `experiments/gate_g1_heldout_articles.yaml`, `manifests/test.csv`,
 python -B eval/gate_g1.py --config experiments/gate_g1_heldout_articles.yaml
 ```
 
-**Do not run the strict command now.** Only after P1 provides/approves a usable
-strict set with at least 30 clips and actual matching prediction/metadata/control
-artifacts, the provisional config command is:
+For the official strict set, supply matching prediction/metadata/control
+artifacts covering all 468 IDs:
 
 ```bash
-python -B eval/gate_g1.py --config experiments/gate_g1_strict_PROVISIONAL.yaml
+python -B eval/gate_g1.py --config experiments/gate_g1_strict.yaml
 ```
 
-Inputs: that YAML, its PROVISIONAL manifest, full train, and the seven supplied
+Inputs: that YAML, `manifests/strict.csv`, full train, and the seven supplied
 paths above for **that strict set**. The config enables the extra signer-disjoint
-guard. A new official P1 manifest should get its own explicitly reviewed config.
+guard. The retained `gate_g1_strict_PROVISIONAL.yaml` now also points to the
+official manifest; prefer the unambiguous official config above.
 Every report labels provisional sets PROVISIONAL, includes clip counts, signer
 overlap counts and existing signer/article breakdown tables, plus fine-tuned
 control CIs. There are no hypotheses, references or per-clip prediction dumps.

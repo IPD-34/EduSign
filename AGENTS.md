@@ -42,3 +42,12 @@
   first-100 is train-contaminated and cannot evaluate fine-tuned models. Guard eval,
   gates and validation against full-train clip_id/article_id overlap. Validation
   must also be article-disjoint from eval300. Old baseline scores are not targets.
+- Phase 3b: training is Python 3.11 with operator-verified requirements-kaggle pins;
+  extraction uses a separate configured env_pose Python 3.10 subprocess. Never
+  import cv2, rtmlib or onnxruntime into training. Prepend env_pose nvidia/*/lib
+  directories to the child LD_LIBRARY_PATH and require active CUDA providers first.
+- Sentence text may exist only in configured session cache/git-ignored temporary
+  storage, never saved output or Kaggle inputs/Datasets. Finalize removes references.
+- Official P1 strict set is manifests/strict.csv: 468 clips (P27 443, P1 25),
+  signer/article/clip disjoint from train/val/test/eval300. Warn for P1's small group.
+  Retain old PROVISIONAL files for operator cleanup; do not delete them automatically.

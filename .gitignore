@@ -24,3 +24,5 @@ experiments/*.local.yaml
 
 # local copies of licensed dataset files (contain sentence text) - never commit
 local/
+# Session cache may contain licensed reference text; never save/upload/commit it.
+edusign-session-cache/

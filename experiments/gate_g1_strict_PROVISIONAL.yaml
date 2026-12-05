@@ -1,5 +1,6 @@
 # Existing matching artifacts only; no prediction files are generated.
-manifest: manifests/strict_signer_disjoint_PROVISIONAL.csv
+# Legacy filename retained for operator cleanup; use gate_g1_strict.yaml instead.
+manifest: manifests/strict.csv
 train_manifest: manifests/train.csv
 baseline_predictions: ${EDUSIGN_G1_BASELINE_PREDICTIONS}
 finetuned_predictions: ${EDUSIGN_G1_FINETUNED_PREDICTIONS}
@@ -7,8 +8,8 @@ baseline_metadata: ${EDUSIGN_G1_BASELINE_METADATA}
 finetuned_metadata: ${EDUSIGN_G1_FINETUNED_METADATA}
 controls_metrics: ${EDUSIGN_G1_CONTROLS_METRICS}
 references: ${EDUSIGN_REFERENCES}
-label: strict_PROVISIONAL
-out: ${EDUSIGN_G1_OUTPUT_DIR}/strict_PROVISIONAL.json
+label: strict_official
+out: ${EDUSIGN_G1_OUTPUT_DIR}/strict_official.json
 seed: 42
 min_bleu_delta: 2.0
 min_chrf_delta: 3.0

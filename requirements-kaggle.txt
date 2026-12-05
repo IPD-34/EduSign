@@ -1,5 +1,2 @@
-# Same target pins on Kaggle (Python 3.10); use fp32 on T4.
-# Kaggle installation/runtime has not been verified.
-# Other Python versions require a separately verified environment.
-# No bitsandbytes installation. Uni-Sign and STEM use is non-commercial.
+# Operator-verified Kaggle training venv, Python 3.11. Strict runtime check.
 -r requirements-local.txt

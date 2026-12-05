@@ -1,25 +1,18 @@
-# Target Python 3.10 training/eval environment. CUDA 12.1 wheels.
-# Install: python -m pip install -r requirements-local.txt
-# Preserve requirements.txt model pins; no bitsandbytes or DeepSpeed.
-# Full target install is unverified: the large torch download was stopped.
-# GPU smoke used existing torch 2.11.0+cu128 / transformers 4.40.0 instead.
---extra-index-url https://download.pytorch.org/whl/cu121
-torch==2.1.1+cu121
-torchvision==0.16.1+cu121
+# Operator-verified training stack, Python 3.11. No extraction packages.
+# CUDA wheel source is operator-provided; no unverified index URL is baked in.
+torch==2.11.0+cu128
 transformers==4.40.0
 tokenizers==0.19.1
 peft==0.10.0
-accelerate==0.29.2
-huggingface-hub==0.23.4
-sentencepiece==0.2.0
-einops==0.6.1
-timm==0.9.12
 numpy==1.26.4
-pandas==2.1.4
-sacrebleu==2.2.0
-rouge==1.0.1
+sacrebleu==2.6.0
 rouge-score==0.1.2
-pyyaml==6.0.1
+pyyaml==6.0.3
 pytest==8.2.2
-setuptools==69.5.1
-wheel==0.43.0
+accelerate==1.16.0
+huggingface-hub==0.36.2
+# Unverified/optional versions excluded from strict checks: torchvision,
+# sentencepiece, timm, einops, pandas, rouge, safetensors, packaging,
+# setuptools, wheel, tqdm, Pillow, decord, deepspeed and other transitive dependencies.
+# Model imports still require the relevant optional packages; missing imports fail.
+# RTMW/remotezip/cv2/onnxruntime belong only in env_pose/pyproject.toml.

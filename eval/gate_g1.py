@@ -114,7 +114,7 @@ def build_report(rows, train_rows, references, baseline, fine_tuned, baseline_me
     if c != b:
         raise ValueError("control metadata does not match fine-tuned model run")
     result = reporting.summarize(rows, references, {"baseline": baseline, "finetuned": fine_tuned},
-                                 seed, label=label)
+                                 seed, label=label, small_group_n=30 if strict else 10)
     paired = result["comparisons"]["finetuned-minus-baseline"]["metrics"]
     for name, observed in result["systems"]["baseline"]["metrics"].items():
         expected = baseline_meta["systems"]["real"]["metrics"][name]["estimate"]

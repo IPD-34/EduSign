@@ -21,6 +21,8 @@ import argparse
 import csv
 import os
 import pickle
+import json
+import time
 import sys
 from pathlib import Path
 
@@ -270,7 +272,10 @@ def main(argv=None):
                     help="process only sorted clip_ids with index %% N == i (default 0/1 = all)")
     ap.add_argument("--stats", action="store_true",
                     help="also write <out>/clip_stats.csv with one row of quality/motion statistics per clip")
+    ap.add_argument("--timing-json", type=Path, help="optional provider/ID/timing attestation, no pose arrays")
+    ap.add_argument("--time-budget-seconds", type=float, help="cooperative batch time budget, including model setup")
     args = ap.parse_args(argv)
+    started = time.monotonic()
 
     clip_ids = shard_ids(read_clip_ids(args.manifest), *args.shard)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -295,6 +300,16 @@ def main(argv=None):
             pass
 
     wb = build_extractor(args.device, args.det_model, args.pose_model)
+    # build_extractor calls assert_on_cuda before returning: no clip is extracted
+    # when detector/pose falls back to CPU. Attest the active sessions, not providers available.
+    timing = {"providers": providers_in_use(wb) if args.timing_json else {}, "clips": [], "stopped": False}
+    def write_timing():
+        if args.timing_json:
+            args.timing_json.parent.mkdir(parents=True, exist_ok=True)
+            tmp = args.timing_json.with_name(args.timing_json.name + ".part")
+            tmp.write_text(json.dumps(timing, allow_nan=False), encoding="utf-8")
+            tmp.replace(args.timing_json)
+    write_timing()
     failed = []
     try:
         from tqdm import tqdm
@@ -302,6 +317,10 @@ def main(argv=None):
     except ImportError:
         it = todo
     for cid in it:
+        if args.time_budget_seconds is not None and time.monotonic() - started >= args.time_budget_seconds:
+            timing["stopped"] = True
+            break
+        clip_started = time.monotonic()
         src = args.clips / f"{cid}.mp4"
         try:
             if not src.exists():
@@ -313,6 +332,8 @@ def main(argv=None):
             with open(tmp, "wb") as f:
                 pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
             tmp.replace(args.out / f"{cid}.pkl")   # atomic: a half-written .pkl never counts as done
+            timing["clips"].append({"clip_id": cid, "seconds": time.monotonic() - clip_started})
+            write_timing()
             with open(counts_file, "a", newline="", encoding="utf-8") as f:   # after the pkl; n_frames is also in the pkl
                 f.write(f"{cid},{data['n_frames']}\n")
             if args.stats:
@@ -325,7 +346,8 @@ def main(argv=None):
             failed.append((cid, f"{type(e).__name__}: {e}"))
         except Exception as e:   # keep going; report everything at the end
             failed.append((cid, f"{type(e).__name__}: {e}"))
-    print(f"done: {len(todo) - len(failed)} written, {len(failed)} failed")
+    write_timing()
+    print(f"done: {len(timing['clips'])} written, {len(failed)} failed")
     for cid, why in failed[:20]:
         print(f"  FAILED {cid}: {why}")
     return 1 if failed else 0

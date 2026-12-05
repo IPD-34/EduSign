@@ -158,7 +158,7 @@ def test_missing_or_duplicate_clip_in_videos_stops_without_output(tmp_path):
 # ---------------------------------------------------------------- the real output
 def _manifest_rows():
     out = {}
-    for split in ("train", "val", "test"):
+    for split in ("train", "val", "test", "strict"):
         with open(MAN / f"{split}.csv", newline="", encoding="utf-8") as f:
             for r in csv.DictReader(f):
                 out[r["clip_id"]] = (r["article_id"], r["signer_id"], r["split"])

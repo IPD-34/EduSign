@@ -199,8 +199,9 @@ def test_real_backend_removes_only_known_json_staging_with_mock_cuda(tmp_path, m
                                 get_device_name=lambda: "mock", reset_peak_memory_stats=lambda: None)
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=fake_cuda))
     cfg = {"working_root": work, "cache_root": cache, "output_root": out, "kaggle_input_root": inputs,
+           "reference_temp_dir": cache / "references",
            "extraction_device": "cuda", "kaggle_inputs": {k: "numeric.json" for k in
-                                                            ("checkpoint", "det_model", "pose_model", "references")}}
+                                                            ("checkpoint", "det_model", "pose_model")}}
     cfg["kaggle_inputs"]["unisign_dir"] = "."
     kr.RealBackend(cfg)  # constructor only; torch is mocked; no fetch/extract/model calls
     assert not staging.exists()
@@ -228,6 +229,7 @@ def test_preparation_overrides_unsafe_run_output_paths_without_models(tmp_path, 
                            "adapter_path": str(adapter_metadata)}}
     backend.cache_root, backend.output = tmp_path / "cache", tmp_path / "saved"
     backend.inputs = {"unisign_dir": "u", "checkpoint": "c", "references": "r"}
+    monkeypatch.setattr(backend, "ensure_references", lambda ids: "r")
     monkeypatch.setattr(reporting, "read_manifest", lambda *a: [row])
     monkeypatch.setattr(run_eval, "read_references", lambda *a: {"c0": "0"})
     assert backend.prepare() == ["c0"]

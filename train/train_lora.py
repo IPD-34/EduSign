@@ -274,4 +274,6 @@ def main(config_path, session=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config")
-    main(parser.parse_args().config)
+    from core.training_imports import training_process
+    with training_process():
+        main(parser.parse_args().config)

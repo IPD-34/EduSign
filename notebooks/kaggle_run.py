@@ -1,12 +1,13 @@
 # %% Kaggle entry point: one YAML; --dry-run is CPU/memory mocks only.
 """Never installs packages. Real execution is explicitly for Kaggle only."""
 import argparse
+import csv
 import hashlib
 from importlib import metadata
 import json
 import os
 from pathlib import Path
-import pickle
+import subprocess
 import re
 import shutil
 import sys
@@ -17,6 +18,14 @@ sys.path.insert(0, str(REPO))
 import yaml
 from packaging.requirements import Requirement
 from core.session import Session, SessionStop, atomic_json, safe_layout, saved_path, within
+from core.extraction_process import extract as extract_subprocess, subprocess_environment
+
+
+def reference_temp_dir(cfg, cache):
+    temp = Path(cfg["reference_temp_dir"]).resolve()
+    if temp == cache or not within(temp, cache):
+        raise ValueError("reference temporary folder must be strictly inside session cache")
+    return temp
 
 
 def installed_versions():
@@ -130,15 +139,18 @@ class RealBackend:
                        for k, v in cfg["kaggle_inputs"].items()}
         if any(not within(p, cfg["kaggle_input_root"]) for p in self.inputs.values()):
             raise ValueError("Kaggle input path escapes configured input root")
-        for key in ("checkpoint", "det_model", "pose_model", "references"):
+        if "references" in self.inputs:
+            raise ValueError("reference paths in Kaggle inputs are forbidden; use session temporary references")
+        self.reference_temp = reference_temp_dir(cfg, self.cache_root)
+        for key in ("checkpoint", "det_model", "pose_model"):
             if not Path(self.inputs[key]).is_file():
                 raise FileNotFoundError(f"UNKNOWN/missing configured input: {key}")
         if not Path(self.inputs["unisign_dir"]).is_dir():
             raise FileNotFoundError("UNKNOWN/missing configured Uni-Sign checkout")
         fingerprint = hashlib.sha256((file_hash(self.inputs["det_model"]) + file_hash(self.inputs["pose_model"])
-                                      + str(cfg["extraction_device"])).encode()).hexdigest()
+                                      + "cuda").encode()).hexdigest()
         self.cache = Cache(self.cache_root, fingerprint)
-        self.fetcher = self.extractor = self.zip = self.wb = None
+        self.child_env = None
         import torch
         self.torch = torch
         if not torch.cuda.is_available():
@@ -155,7 +167,7 @@ class RealBackend:
             if key in run:
                 run[key] = str((REPO / run[key]).resolve())
         run.update(unisign_dir=self.inputs["unisign_dir"], checkpoint=self.inputs["checkpoint"],
-                   references=self.inputs["references"], pose_dir=str(self.cache_root / "pose"),
+                   pose_dir=str(self.cache_root / "pose"),
                    out_dir=str(self.output), checkpoint_dir=str(checkpoint_dir))
         if "init_adapter" in self.inputs:
             run["init_adapter"] = self.inputs["init_adapter"]
@@ -176,6 +188,8 @@ class RealBackend:
             run["train_manifest"] = str((REPO / run["train_manifest"]).resolve())
             rows = read_manifest(run["manifest"], run.get("limit"), run["train_manifest"])
         self.run_cfg = run
+        ids = sorted({r["clip_id"] for r in rows})
+        run["references"] = self.ensure_references(ids)
         from eval.run_eval import read_references
         references = read_references(run["references"])
         if {r["clip_id"] for r in rows} - set(references):
@@ -183,39 +197,90 @@ class RealBackend:
         signature = {k:v for k,v in run.items() if k not in ("resume", "out_dir", "checkpoint_dir")}
         signature["selected_rows"] = rows
         self.profile_signature = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
-        return sorted({r["clip_id"] for r in rows})
+        return ids
+
+    def manifest(self, ids, name):
+        path = self.cache_root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["clip_id"])
+            writer.writerows((cid,) for cid in ids)
+        return path
+
+    def environment(self):
+        if self.child_env is None:
+            self.child_env = subprocess_environment(self.cfg["extractor_python"])
+        return self.child_env
+
+    def child(self, command, stage):
+        result = subprocess.run(command, env=self.environment(), capture_output=True, text=True, check=False)
+        if result.returncode:
+            # Do not echo reference subprocess output/errors which may contain text.
+            raise RuntimeError(f"{stage} subprocess failed (exit {result.returncode}); child output suppressed")
+
+    def ensure_references(self, ids):
+        target = Path(self.cfg.get("references_path") or self.reference_temp / "references.csv").resolve()
+        if not within(target, self.reference_temp) or target == self.reference_temp:
+            raise ValueError("reference path must remain in configured session temporary folder, outside saved output/inputs")
+        from eval.run_eval import read_references
+        if target.is_file():
+            if set(ids) <= set(read_references(target)):
+                return str(target)
+            if self.cfg.get("references_path"):
+                raise ValueError("authorized existing references do not cover selected clips")
+        manifest = self.manifest(ids, "reference_ids.csv")
+        command = [self.cfg["extractor_python"], str(REPO / "data" / "fetch_references.py"),
+                   "--manifest", str(manifest), "--out", str(target), "--allow-session-temp",
+                   "--session-temp-dir", str(self.reference_temp), "--saved-output-dir", str(self.output),
+                   "--input-root", self.cfg["kaggle_input_root"]]
+        if self.cfg.get("clips_url"):
+            command += ["--url", self.cfg["clips_url"]]
+        self.child(command, "reference fetch")
+        if not target.is_file() or not set(ids) <= set(read_references(target)):
+            raise RuntimeError("reference fetch incomplete; no clips fetched")
+        return str(target)
 
     def complete(self, kind, cid):
         return self.cache.complete(kind, cid)
 
     def fetch(self, cid):
-        if self.fetcher is None:
-            sys.path.insert(0, str(REPO / "data"))
-            import fetch_clips
-            self.fetcher = fetch_clips
-            self.zip = fetch_clips.RemoteZip(self.cfg.get("clips_url") or fetch_clips.DEFAULT_URL,
-                                             timeout=60, support_suffix_range=False)
-        path = self.cache.path("video", cid)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.fetcher.write_atomic(path, self.zip.read(f"{self.fetcher.PREFIX}{cid}.mp4"))
-        self.cache.finish("video", cid)
+        self.fetch_many([cid])
 
-    def extract(self, cid):
-        if self.extractor is None:
-            sys.path.insert(0, str(REPO / "data"))
-            import extract_rtmw
-            self.extractor = extract_rtmw
-            self.wb = extract_rtmw.build_extractor(self.cfg["extraction_device"],
-                                                   self.inputs["det_model"], self.inputs["pose_model"])
-        pose = self.extractor.extract_clip(self.wb, self.cache.path("video", cid), max_frames=256)
-        self.extractor.assert_on_cuda(self.wb)
-        path = self.cache.path("pose", cid)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".part")
-        with tmp.open("wb") as fh:
-            pickle.dump(pose, fh, protocol=pickle.HIGHEST_PROTOCOL)
-        os.replace(tmp, path)
-        self.cache.finish("pose", cid)
+    def fetch_many(self, ids):
+        manifest = self.manifest(ids, "fetch_ids.csv")
+        command = [self.cfg["extractor_python"], str(REPO / "data" / "fetch_clips.py"),
+                   "--manifest", str(manifest), "--n", "0", "--out", str(self.cache_root / "video")]
+        if self.cfg.get("clips_url"):
+            command += ["--url", self.cfg["clips_url"]]
+        # Unreceipted final names must not trigger P1's exists-only skip.
+        for cid in ids:
+            path = self.cache.path("video", cid)
+            if path.exists() and not self.cache.complete("video", cid):
+                path.unlink()
+        self.child(command, "clip fetch")
+        for cid in ids:
+            path = self.cache.path("video", cid)
+            if not path.is_file() or not path.stat().st_size:
+                raise RuntimeError("clip fetch incomplete")
+            self.cache.finish("video", cid)
+
+    def extract_many(self, ids, session):
+        manifest = self.manifest(ids, "extract_ids.csv")
+        for cid in ids:
+            path = self.cache.path("pose", cid)
+            if path.exists() and not self.cache.complete("pose", cid):
+                path.unlink()
+        result = extract_subprocess(self.cfg["extractor_python"], REPO, manifest,
+                                    self.cache_root / "video", self.cache_root / "pose",
+                                    self.inputs["det_model"], self.inputs["pose_model"],
+                                    self.cache_root / "extraction_timing.json", session.deadline - session.clock())
+        for row in result["clips"]:
+            self.cache.finish("pose", row["clip_id"])
+            session.events.append({"kind": "extraction", "clip_id": row["clip_id"],
+                                   "seconds": row["seconds"], "complete": True})
+        if result.get("stopped"):
+            raise SessionStop("extraction stopped at session reserve")
 
     def run(self, session):
         if self.cfg["mode"] == "train":
@@ -238,8 +303,7 @@ class RealBackend:
                            "total_gpu_hours": sum(r["gpu_hours"] for r in runs)})
 
     def close(self):
-        if self.zip is not None:
-            self.zip.close()
+        pass
 
 
 class MockBackend:
@@ -274,12 +338,24 @@ def execute(cfg, *, dry_run=False, backend=None, clock=time.monotonic):
     versions = installed_versions()
     print("installed versions:", json.dumps(versions, sort_keys=True))
     differences = environment_differences(REPO / "requirements-kaggle.txt")
+    if sys.version_info[:2] != (3, 11):
+        differences.append({"package": "python", "expected": "3.11", "installed": sys.version.split()[0]})
     print("environment differences:", json.dumps(differences, sort_keys=True))
     if differences and not dry_run:
         raise RuntimeError("environment differs from requirements-kaggle.txt; STOP (no installs performed)")
+    if not dry_run:
+        from core.training_imports import training_process
+        with training_process():
+            return _run_flow(cfg, versions, differences, dry_run, backend, clock)
+    return _run_flow(cfg, versions, differences, dry_run, backend, clock)
+
+
+def _run_flow(cfg, versions, differences, dry_run, backend, clock):
     if cfg["mode"] not in ("train", "eval"):
         raise ValueError("mode must be train or eval")
-    session = Session(cfg["limit_seconds"], cfg["reserve_seconds"], clock)
+    # Dry-run uses a tiny mock policy, never an inferred Kaggle session limit.
+    limit, reserve = (60, 10) if dry_run else (float(cfg["limit_seconds"]), float(cfg["reserve_seconds"]))
+    session = Session(limit, reserve, clock)
     backend = backend or (MockBackend(cfg) if dry_run else RealBackend(cfg))
     report = {"schema_version": 1, "dry_run": dry_run, "versions": versions,
               "environment_differences": differences, "events": session.events,
@@ -290,7 +366,20 @@ def execute(cfg, *, dry_run=False, backend=None, clock=time.monotonic):
     try:
         ids = backend.prepare()
         report["n_clips"] = len(ids)
-        for cid in ids:
+        if hasattr(backend, "extract_many"):
+            pending = [cid for cid in ids if not backend.complete("pose", cid)]
+            videos = [cid for cid in pending if not backend.complete("video", cid)]
+            for cid in set(ids) - set(pending):
+                session.event("cache_hit", session.clock(), clip_id=cid)
+            if videos:
+                session.check()
+                started = session.clock()
+                backend.fetch_many(videos)
+                session.event("fetch", started, n_clips=len(videos), complete=True)
+            if pending:
+                session.check()
+                backend.extract_many(pending, session)
+        for cid in ([] if hasattr(backend, "extract_many") else ids):
             session.check()
             if backend.complete("pose", cid):
                 session.event("cache_hit", session.clock(), clip_id=cid)
@@ -342,6 +431,8 @@ def main(argv=None):
         if args.dry_run:
             raise ValueError("--finalize and --dry-run are mutually exclusive")
         cache, _ = safe_layout(cfg["working_root"], cfg["cache_root"], cfg["output_root"], cfg["kaggle_input_root"])
+        if cfg.get("reference_temp_dir"):
+            reference_temp_dir(cfg, cache)  # finalize must cover all reference text
         if cache.exists():
             shutil.rmtree(cache)
         print("validated temporary cache removed; saved adapter/JSON output retained")
