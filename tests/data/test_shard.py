@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytest.importorskip("cv2", reason="shard tests import optional OpenCV extraction code")
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "data"))
 import extract_rtmw as ex  # noqa: E402

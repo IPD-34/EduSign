@@ -15,9 +15,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-import cv2
 import numpy as np
 import pytest
+
+cv2 = pytest.importorskip("cv2", reason="optional OpenCV extraction dependency")
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "data"))
@@ -47,7 +48,7 @@ def clip(tmp_path_factory):
 
 def _no_cuda_gpu_reason():
     """Why no CUDA GPU is usable here, or None when one is visible."""
-    import onnxruntime as ort
+    ort = pytest.importorskip("onnxruntime", reason="optional RTMW inference dependency")
     if "CUDAExecutionProvider" not in ort.get_available_providers():
         return f"onnxruntime has no CUDAExecutionProvider (available: {ort.get_available_providers()})"
     vis = ex.visible_gpus()
@@ -65,6 +66,7 @@ def _no_cuda_gpu_reason():
 
 @pytest.fixture(scope="module")
 def extractor():
+    pytest.importorskip("rtmlib", reason="optional RTMW model dependency")
     if os.environ.get("EDUSIGN_SKIP_MODEL_TESTS") == "1":
         pytest.skip("EDUSIGN_SKIP_MODEL_TESTS=1")
     device = os.environ.get("EDUSIGN_TEST_DEVICE", "cuda")

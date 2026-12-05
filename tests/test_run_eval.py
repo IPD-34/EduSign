@@ -65,7 +65,8 @@ def test_loop_zeroed_and_shuffled():
     assert s == run_eval.run_clips(IDS, _loader, "shuffled", 8, 42, _fake_translate)
 
 
-def test_metrics_json_has_all_fields(tmp_path):
+def test_metrics_json_has_all_fields(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_eval, "write_predictions", lambda *a: tmp_path / "pred_mock.csv")
     hyps = run_eval.run_clips(IDS, _loader, "real", 8, 42, lambda p: "the cat sat")
     res = run_eval.compute_metrics(hyps, REFS, CFG, "cpu",
                                    {"torch_version": "x", "transformers_version": "y"})
@@ -102,7 +103,8 @@ def test_load_config_reads_yaml_and_requires_dtype_and_seed(tmp_path):
             run_eval.load_config(str(bad))
 
 
-def test_resource_fields_in_json_with_fake_translate(tmp_path):
+def test_resource_fields_in_json_with_fake_translate(tmp_path, monkeypatch):
+    monkeypatch.setattr(run_eval, "write_predictions", lambda *a: tmp_path / "pred_mock.csv")
     cfg = {**CFG, "out_dir": str(tmp_path)}
     result, pred, mj = run_eval.evaluate_run(
         IDS, REFS, cfg, _loader, lambda p: "the cat sat", "cpu",
@@ -112,4 +114,12 @@ def test_resource_fields_in_json_with_fake_translate(tmp_path):
     assert "wall_time_s" in data and "peak_gpu_mem_mb" in data
     assert isinstance(data["wall_time_s"], float) and data["wall_time_s"] >= 0
     assert data["peak_gpu_mem_mb"] is None  # fake translate: no GPU tracking
-    assert os.path.exists(pred)
+    assert not os.path.exists(pred)  # prediction output is mocked; no sentence files
+
+
+@pytest.mark.parametrize("cap", [0, -1, 257, 1000, True, 2.5])
+def test_invalid_cap_rejected_even_without_clips(cap):
+    with pytest.raises(ValueError, match="256"):
+        run_eval.validate_config({**CFG, "max_frames": cap})
+    with pytest.raises(ValueError, match="256"):
+        run_eval.run_clips([], _loader, "real", cap, 42, _fake_translate)

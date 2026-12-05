@@ -4,6 +4,7 @@ import os
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from eval.subsample import subsample_indices, subsample_pose  # noqa: E402
@@ -58,3 +59,14 @@ def test_input_not_modified():
     for k in before:
         assert all(np.array_equal(a, b) for a, b in zip(before[k], pose[k]))
     assert out is not pose and out["keypoints"] is not pose["keypoints"]
+
+
+@pytest.mark.parametrize("cap", [0, -1, 257, 1000, True, 2.5])
+def test_hard_cap_cannot_be_overridden(cap):
+    with pytest.raises(ValueError, match="256"):
+        subsample_indices(700, cap)
+
+
+def test_matches_numpy_linspace():
+    assert subsample_indices(1056) == np.linspace(0, 1055, 256, dtype=np.int64).tolist()
+    assert subsample_indices(700, 1) == [0]

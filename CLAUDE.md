@@ -1,0 +1,11 @@
+# EduSign (Path B: Uni-Sign + RTMW), rules for Claude Code
+- Backbone: Uni-Sign pose-only, OpenASL checkpoint: 4 part-wise ST-GCN encoders + mT5-base decoder. Input: RTMW 133 pts -> 69 kept pts (9 body, 42 hands, 18 face), (x, y, conf), <=256 frames.
+- Generation settings are FIXED in every run: beam 4, max 100 new tokens. Never change them silently.
+- Trainable weights stay fp32 (T4 has no native bf16; mT5 is unstable in fp16).
+- LoRA: mT5 attention q,v, rank 16, alpha 32, dropout 0.05; pose projection trained; lr 1e-4 to 3e-4 (projection higher); label smoothing 0.1; early stop on val chrF.
+- Every run takes ONE config file from experiments/ and logs git hash, config, seed.
+- Eval always reports real vs zeroed vs shuffled pose, paired bootstrap (1000 resamples) CIs, per-signer and per-article breakdowns.
+- Eval must be deterministic: fix the seed; do not let random.sample in Uni-Sign's loader make eval non-deterministic; frame cap 256 with deterministic subsampling at eval.
+- NEVER commit videos, .pkl, checkpoints or sentence text. Never hard-code paths. Never invent library APIs: check the installed version.
+- Splits are by article (strict set also by signer). Never evaluate on training data.
+- Before declaring done: run pytest and the leakage test.

@@ -13,6 +13,6 @@ jobs:
         with:
           python-version: "3.10"
       - name: Install pinned packages
-        run: pip install pytest==8.2.2 sacrebleu==2.2.0 rouge==1.0.1 numpy==1.26.4 pandas==2.1.4 scipy==1.11.4 pyyaml==6.0.1
+        run: pip install pytest==8.2.2 sacrebleu==2.2.0 rouge-score==0.1.2 numpy==1.26.4 pandas==2.1.4 scipy==1.11.4 pyyaml==6.0.1
       - name: Run tests
         run: pytest tests/test_*.py -v

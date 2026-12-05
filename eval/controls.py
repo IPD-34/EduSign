@@ -1,7 +1,10 @@
 r"""Pose-input controls (zeroed, shuffled), copied unchanged from the script that
 produced the baseline predictions (pred_openasl.csv).
 
-Source: C:\Users\l\Desktop\personb\Uni-Sign\run_batch_unisign.py
+Source: external Uni-Sign/run_batch_unisign.py:66-70,88-93, inspected 2026-12-05;
+also recorded in docs/unisign_map.md and docs/decision_log.md. Baseline CSV
+header inspected: id,condition,hypothesis. Sort the selected IDs before mapping,
+exactly as the old script sorted pose filenames before the RNG loop.
 
 Not copied: eval_translation.py (personb, cmd_controls, lines 29-71) defines a
 related but different pair of controls that work on files in a folder (perm over
@@ -55,6 +58,8 @@ def shuffle_mapping(ids, seed):
     itself; for len(ids) < 2 the single clip maps to itself (original behaviour).
     """
     ids = list(ids)
+    if len(set(ids)) != len(ids):
+        raise ValueError("shuffled control requires unique clip IDs")
     rng = random.Random(seed)
     shuffled = ids[:]
     while True:  # derangement-ish: no clip keeps its own pose

@@ -1,0 +1,6 @@
+STATUS: UNKNOWN schema; NOT a Kaggle CLI/API JSON payload.
+REQUIRED VISIBILITY: PRIVATE (verify in Kaggle UI).
+CONTENTS: repo zip without data/artifacts, ID-only manifests, authorized base model assets.
+PROHIBITED: videos, poses, .pkl, predictions, sentence text and session cache.
+DATASET OWNER/ID, LICENSE EXPRESSION AND VERIFIED JSON FIELD NAMES: UNKNOWN.
+Do not upload this checklist as dataset-metadata.json.

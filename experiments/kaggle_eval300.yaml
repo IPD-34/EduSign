@@ -1,0 +1,29 @@
+# Kaggle only except --dry-run. Paths must be provided by the operator.
+mode: eval
+profile: kaggle_eval300
+working_root: ${EDUSIGN_SESSION_WORKING_ROOT}
+cache_root: ${EDUSIGN_SESSION_WORKING_ROOT}/edusign-session-cache
+output_root: ${EDUSIGN_SAVED_OUTPUT}
+kaggle_input_root: ${EDUSIGN_KAGGLE_INPUT_ROOT}
+# Configured policy budget, NOT a claim about Kaggle's current session limit.
+limit_seconds: 3600
+reserve_seconds: 120
+extraction_device: cuda
+clips_url: null
+budget_plan: []
+kaggle_inputs:
+  unisign_dir: ${EDUSIGN_INPUT_UNISIGN}
+  checkpoint: ${EDUSIGN_INPUT_CHECKPOINT}
+  det_model: ${EDUSIGN_INPUT_DET_MODEL}
+  pose_model: ${EDUSIGN_INPUT_POSE_MODEL}
+  references: ${EDUSIGN_INPUT_REFERENCES}
+run:
+  adapter_path: ${EDUSIGN_EVAL_ADAPTER}
+  label: lora_eval300
+  manifest: manifests/eval300.csv
+  train_manifest: manifests/train.csv
+  control: all
+  device: cuda
+  seed: 42
+  max_frames: 256
+  dtype: fp32

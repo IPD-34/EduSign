@@ -43,5 +43,5 @@ def test_length_mismatch_raises():
 
 
 def test_rouge_l_identical_is_100():
-    pytest.importorskip("rouge")
+    pytest.importorskip("rouge_score")
     assert metrics.rouge_l(REFS, REFS) == pytest.approx(100.0)

@@ -1,0 +1,37 @@
+# Kaggle only except --dry-run. Paths must be provided by the operator.
+mode: train
+profile: kaggle_smoke
+working_root: ${EDUSIGN_SESSION_WORKING_ROOT}
+cache_root: ${EDUSIGN_SESSION_WORKING_ROOT}/edusign-session-cache
+output_root: ${EDUSIGN_SAVED_OUTPUT}
+kaggle_input_root: ${EDUSIGN_KAGGLE_INPUT_ROOT}
+# Configured policy budget, NOT a claim about Kaggle's current session limit.
+limit_seconds: 3600
+reserve_seconds: 120
+extraction_device: cuda
+clips_url: null
+budget_plan: []
+kaggle_inputs:
+  unisign_dir: ${EDUSIGN_INPUT_UNISIGN}
+  checkpoint: ${EDUSIGN_INPUT_CHECKPOINT}
+  det_model: ${EDUSIGN_INPUT_DET_MODEL}
+  pose_model: ${EDUSIGN_INPUT_POSE_MODEL}
+  references: ${EDUSIGN_INPUT_REFERENCES}
+run:
+  stage: 1
+  train_manifest: manifests/train_500.csv
+  train_guard_manifest: manifests/train.csv
+  validation_manifest: manifests/val.csv
+  eval_manifest: manifests/eval300.csv
+  lr_lora: 0.0001
+  lr_projection: 0.0003
+  epochs: 2
+  batch_size: 1
+  gradient_accumulation: 4
+  label_smoothing: 0.1
+  validation_subset_size: 100
+  patience: 3
+  device: cuda
+  seed: 42
+  max_frames: 256
+  dtype: fp32

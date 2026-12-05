@@ -60,6 +60,8 @@ def paired_bootstrap(hyps_a, hyps_b, refs, metric_fn, n_resamples=1000, *, seed)
     often B is not better than A. A small p_value supports "B better than A".
     It is not a two-sided test.
 
+    Also reports mean_delta, the mean of resampled CORPUS deltas (not mean
+    sentence BLEU). delta remains the full-corpus B-A point estimate.
     Returns a dict: metric_a, metric_b, delta (all on the full set), delta_ci_low,
     delta_ci_high (95% percentile CI of delta), p_value, n_clips, n_resamples, seed.
     """
@@ -77,6 +79,7 @@ def paired_bootstrap(hyps_a, hyps_b, refs, metric_fn, n_resamples=1000, *, seed)
         "metric_a": metric_a,
         "metric_b": metric_b,
         "delta": metric_b - metric_a,
+        "mean_delta": float(np.mean(deltas)),
         "delta_ci_low": float(low),
         "delta_ci_high": float(high),
         "p_value": float(np.mean(deltas <= 0)),

@@ -1,6 +1,6 @@
 r"""Deterministic replacement for Uni-Sign's random frame subsampling.
 
-Original branch (C:\Users\l\Desktop\personb\Uni-Sign\datasets.py, S2T_Dataset_online.load_pose):
+Original branch (Uni-Sign/datasets.py, S2T_Dataset_online.load_pose):
 
     637  duration = len(pose['scores'])
     640  if duration > self.max_length:
@@ -19,31 +19,29 @@ max_length indices, sorted (temporal order), distinct, drawn without replacement
 Keys indexed: pose['keypoints'] and pose['scores'] (per-frame sequences).
 """
 
+import numpy as np
+
 DEFAULT_MAX_FRAMES = 256  # utils.py:523 (--max_length default)
+
+
+def validate_max_frames(max_frames):
+    if isinstance(max_frames, bool) or not isinstance(max_frames, (int, np.integer)) or not 1 <= max_frames <= DEFAULT_MAX_FRAMES:
+        raise ValueError("max_frames must be an integer from 1 to 256")
 
 
 def subsample_indices(n_frames, max_frames=DEFAULT_MAX_FRAMES):
     """Frame indices to keep, deterministic, in temporal order.
 
-    If n_frames <= max_frames: all indices, [0, 1, ..., n_frames - 1].
-    Otherwise: max_frames indices, index i (i = 0..max_frames-1) being
-
-        (i * (n_frames - 1)) // (max_frames - 1)       (integer floor division)
-
-    i.e. evenly spaced from frame 0 to frame n_frames - 1 inclusive. Because
-    n_frames > max_frames the spacing is > 1, so the indices are strictly
-    increasing (distinct) and all lie in [0, n_frames - 1]. For max_frames == 1
-    the single index is 0.
+    Keep short clips unchanged; otherwise use numpy linspace with integer
+    indices, including both endpoints (only the first for max_frames == 1).
+    No caller may raise the hard limit above 256.
     """
     if n_frames < 0:
         raise ValueError("n_frames must be >= 0")
-    if max_frames < 1:
-        raise ValueError("max_frames must be >= 1")
+    validate_max_frames(max_frames)
     if n_frames <= max_frames:
         return list(range(n_frames))
-    if max_frames == 1:
-        return [0]
-    return [(i * (n_frames - 1)) // (max_frames - 1) for i in range(max_frames)]
+    return np.linspace(0, n_frames - 1, num=max_frames, dtype=np.int64).tolist()
 
 
 def subsample_pose(pose, max_frames=DEFAULT_MAX_FRAMES):

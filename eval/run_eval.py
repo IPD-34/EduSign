@@ -1,6 +1,7 @@
-r"""Run one evaluation: one control, one dtype, one seed, over a manifest of clips.
+r"""Kaggle evaluation: all/one control, one dtype and seed, over a held-out manifest.
 
 Usage:  python eval/run_eval.py CONFIG.yaml      (run with the Uni-Sign python env)
+        python eval/run_eval.py score --help    (existing predictions, no model)
 
 Config (YAML, every field required, no defaults):
     unisign_dir  path to the Uni-Sign checkout (the model is built with it as cwd)
@@ -9,11 +10,14 @@ Config (YAML, every field required, no defaults):
     manifest     CSV with a clip_id column (ids may end in .mp4; the stem is used)
     references   CSV with columns (clip_id, reference) or ('video filename',
                  'sentence text'), as eval_translation.py read_refs
-    control      real | zeroed | shuffled
+    control      all | real | zeroed | shuffled
     dtype        bf16 | fp32
     seed         int (shuffle control and the model-build seed)
-    max_frames   int, frame cap applied with eval/subsample.py
-    out_dir      folder for pred_<...>.csv and metrics_<...>.json
+    max_frames   int in 1..256, applied with eval/subsample.py
+    out_dir      folder for summary.json and summary.md (no predictions saved)
+
+Optional: limit (sorted first N held-out IDs), label, small_group_n (default 10).
+Path strings can use ${ENVIRONMENT_VARIABLES}. See docs/phase1_commands.md.
 
 Per clip, in manifest order: load pose -> control (eval/controls.py) ->
 subsample_pose (eval/subsample.py) -> translate.
@@ -38,7 +42,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
-from eval import bootstrap, controls, metrics, subsample  # noqa: E402
+from eval import bootstrap, controls, metrics, reporting, subsample  # noqa: E402
 
 REQUIRED = ["unisign_dir", "checkpoint", "pose_dir", "manifest", "references",
             "control", "dtype", "seed", "max_frames", "out_dir"]
@@ -56,14 +60,13 @@ def validate_config(cfg):
     missing = [k for k in REQUIRED if k not in cfg or cfg[k] is None]
     if missing:
         raise ValueError(f"config is missing required fields: {missing}")
-    if cfg["control"] not in CONTROLS:
+    if cfg["control"] not in (*CONTROLS, "all"):
         raise ValueError(f"control must be one of {CONTROLS}, got {cfg['control']!r}")
     if cfg["dtype"] not in DTYPES:
         raise ValueError(f"dtype must be one of {DTYPES}, got {cfg['dtype']!r}")
     if isinstance(cfg["seed"], bool) or not isinstance(cfg["seed"], int):
         raise ValueError("seed must be an int")
-    if isinstance(cfg["max_frames"], bool) or not isinstance(cfg["max_frames"], int) or cfg["max_frames"] < 1:
-        raise ValueError("max_frames must be an int >= 1")
+    subsample.validate_max_frames(cfg["max_frames"])
     return cfg
 
 
@@ -71,7 +74,14 @@ def load_config(path):
     import yaml  # PyYAML, listed in requirements.txt
 
     with open(path, encoding="utf-8") as fh:
-        return validate_config(yaml.safe_load(fh))
+        cfg = yaml.safe_load(fh)
+    if isinstance(cfg, dict):
+        for key, value in cfg.items():
+            if isinstance(value, str):
+                cfg[key] = os.path.expandvars(value)
+                if "${" in cfg[key]:
+                    raise ValueError(f"unresolved environment variable in {key}")
+    return validate_config(cfg)
 
 
 # ---------------------------------------------------------------- data
@@ -95,7 +105,11 @@ def read_references(path):
         kref = "reference" if "reference" in cols else "sentence text"
         if kid not in cols or kref not in cols:
             raise ValueError(f"{path}: need clip_id,reference or 'video filename','sentence text'")
-        return {clip_stem(r[kid]): r[kref].strip() for r in rd}
+        rows = list(rd)
+        keyed = reporting.unique_rows(rows, kid)
+        if any(r[kref] is None for r in rows):
+            raise ValueError("missing reference value")
+        return {key: r[kref].strip() for key, r in keyed.items()}
 
 
 def make_pose_loader(pose_dir):
@@ -109,16 +123,19 @@ def make_pose_loader(pose_dir):
 
 
 # ---------------------------------------------------------------- core loop
-def run_clips(clip_ids, load_pose, control, max_frames, seed, translate_fn):
+def run_clips(clip_ids, load_pose, control, max_frames, seed, translate_fn, session=None):
     """Return the hypotheses for clip_ids, in order.
 
     translate_fn(pose_dict) -> str. torch-free, so it can be tested with a fake.
     """
     if control not in CONTROLS:
         raise ValueError(f"unknown control {control!r}")
-    mapping = controls.shuffle_mapping(clip_ids, seed) if control == "shuffled" else None
+    subsample.validate_max_frames(max_frames)
+    mapping = controls.shuffle_mapping(sorted(clip_ids), seed) if control == "shuffled" else None
     hyps = []
     for cid in clip_ids:
+        if session is not None:
+            session.check()
         if control == "real":
             pose = load_pose(cid)
         elif control == "zeroed":
@@ -152,6 +169,7 @@ def compute_metrics(hyps, refs, cfg, device, versions):
         out[name] = bootstrap.bootstrap_ci(hyps, refs, fn, N_RESAMPLES, seed=cfg["seed"])
     out.update(git_info())
     out["config"] = dict(cfg)
+    out["metric_settings"] = dict(metrics.SETTINGS)
     out["device"] = device
     out.update(versions)
     return out
@@ -189,6 +207,7 @@ def write_outputs(out_dir, clip_ids, hyps, cfg, result):
 # ---------------------------------------------------------------- model (torch)
 def build_translate(cfg):
     """Build the Uni-Sign model and return (translate_fn, device, versions)."""
+    subsample.validate_max_frames(cfg["max_frames"])
     import argparse
     import importlib.metadata as md
 
@@ -204,6 +223,9 @@ def build_translate(cfg):
     parser = argparse.ArgumentParser(parents=[rb.utils.get_args_parser()])
     args = parser.parse_args(["--finetune", checkpoint, "--dataset", "OpenASL",
                               "--seed", str(cfg["seed"]), "--max_length", str(cfg["max_frames"])])
+    # Upstream's training parser only accepts fp16/bf16; this inference adapter
+    # controls precision itself and never invokes upstream training initialization.
+    args.dtype = cfg["dtype"]
     rb.utils.set_seed(args.seed)
     ds = rb.S2T_Dataset_online(args=args)
     ds.rgb_data = None
@@ -218,10 +240,16 @@ def build_translate(cfg):
         raise RuntimeError(f"checkpoint mismatch: {ret.missing_keys} {ret.unexpected_keys}")
     model.eval()
     model.to(dtype)
+    if cfg.get("adapter_path"):
+        from core.adapters import load_adapter_state
+        load_adapter_state(model, torch.load(cfg["adapter_path"], map_location="cpu", weights_only=False))
+        model.requires_grad_(False)
+        model.eval()
 
     @torch.no_grad()
     def translate(pose):
-        ds.pose_data = pose
+        # Guard direct callers too; the external loader never sees a long pose.
+        ds.pose_data = subsample.subsample_pose(pose, cfg["max_frames"])
         dl = DataLoader(ds, batch_size=1, collate_fn=ds.collate_fn)
         for src_input, tgt_input in dl:
             for k in src_input.keys():
@@ -290,33 +318,108 @@ def evaluate_run(clip_ids, refs, cfg, load_pose, translate_fn, device, versions,
 
 
 # ---------------------------------------------------------------- main
-def main(config_path):
-    cfg = load_config(config_path)
+def main(config_path, session=None, json_only=False):
+    cfg = validate_config(dict(config_path)) if isinstance(config_path, dict) else load_config(config_path)
     # resolve inputs before the model build changes the working directory
-    for k in ("unisign_dir", "checkpoint", "pose_dir", "manifest", "references", "out_dir"):
+    if not cfg.get("train_manifest"):
+        raise ValueError("train_manifest is required for the clip/article leakage guard")
+    for k in ("unisign_dir", "checkpoint", "pose_dir", "manifest", "references", "out_dir", "train_manifest"):
         cfg[k] = os.path.abspath(cfg[k])
+    if cfg.get("adapter_path"):
+        cfg["adapter_path"] = os.path.abspath(cfg["adapter_path"])
     track_gpu = cuda_available()
     t_start = start_tracking(track_gpu)  # clock and peak counter start before the model build
-    clip_ids = read_manifest(cfg["manifest"])
+    rows = reporting.read_manifest(cfg["manifest"], cfg.get("limit"), cfg["train_manifest"])
+    clip_ids = [row["clip_id"] for row in rows]
     refs_all = read_references(cfg["references"])
     missing = [c for c in clip_ids if c not in refs_all]
     if missing:
         raise ValueError(f"{len(missing)} manifest clips have no reference, e.g. {missing[:3]}")
-    refs = [refs_all[c] for c in clip_ids]
     load_pose = make_pose_loader(cfg["pose_dir"])
+    if session is not None:
+        session.check()
     translate, device, versions = build_translate(cfg)
-    result, pred, mj = evaluate_run(clip_ids, refs, cfg, load_pose, translate, device, versions,
-                                    track_gpu=track_gpu, t_start=t_start)
-    print("predictions:", pred)
-    print("metrics:", mj)
-    for m in ("bleu", "chrf", "rouge_l"):
-        r = result[m]
-        print(f"{m}: {r['estimate']:.2f}  95% CI [{r['ci_low']:.2f}, {r['ci_high']:.2f}]")
-    print(f"wall_time_s: {result['wall_time_s']:.1f}  peak_gpu_mem_mb: {result['peak_gpu_mem_mb']}")
+    setup_peak = resource_fields(t_start, track_gpu)["peak_gpu_mem_mb"]
+    if session is None:
+        result = evaluate_manifest(rows, refs_all, cfg, load_pose, translate, device, versions, track_gpu)
+    else:
+        result = evaluate_manifest(rows, refs_all, cfg, load_pose, translate, device, versions, track_gpu, session)
+    result["total_resources"] = resource_fields(t_start, track_gpu)
+    if track_gpu:
+        result["total_resources"]["peak_gpu_mem_mb"] = max(
+            [setup_peak] + [s["resources"]["peak_gpu_mem_mb"] for s in result["systems"].values()])
+    output = Path(cfg["out_dir"]) / "summary.json"
+    if json_only:
+        from core.session import atomic_json
+        atomic_json(output, result)
+    else:
+        reporting.write_report(result, output)
+    print("metrics and breakdowns:", output)
+    if not json_only:
+        print("markdown:", output.with_suffix(".md"))
+    return result
+
+
+def evaluate_manifest(rows, refs, cfg, load_pose, translate_fn, device, versions, track_gpu=False, session=None):
+    """One manifest, all controls, paired CIs and breakdowns. No prediction writes.
+
+    The model is built once outside this function. Per-control resources cover
+    translation only; total_resources in main additionally covers build/reporting.
+    Injectable pose/translation functions let CPU tests use arrays and mocks only.
+    """
+    ids = [r["clip_id"] for r in rows]
+    selected = CONTROLS if cfg["control"] == "all" else (cfg["control"],)
+    systems, resources = {}, {}
+    for control in selected:
+        t0 = start_tracking(track_gpu)
+        hyps = run_clips(ids, load_pose, control, cfg["max_frames"], cfg["seed"], translate_fn, session)
+        resources[control] = resource_fields(t0, track_gpu)
+        systems[control] = dict(zip(ids, hyps))
+    if session is not None:
+        session.check()
+    result = reporting.summarize(rows, refs, systems, cfg["seed"],
+                                 label=cfg.get("label", "zero-shot"),
+                                 small_group_n=cfg.get("small_group_n", 10),
+                                 provenance={"config": dict(cfg), "device": device, **versions, **git_info(),
+                                             "num_beams": NUM_BEAMS, "max_new_tokens": MAX_NEW_TOKENS})
+    for control in selected:
+        result["systems"][control]["resources"] = resources[control]
+    return result
+
+
+def cli(argv=None):
+    """CONFIG.yaml runs on Kaggle only; 'score' reads existing predictions only."""
+    import argparse
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] != "score":
+        if len(argv) != 1:
+            raise ValueError("usage: python eval/run_eval.py CONFIG.yaml")
+        return main(argv[0])
+    parser = argparse.ArgumentParser(description="Score one/two existing prediction sets; no inference")
+    parser.add_argument("command", choices=["score"])
+    parser.add_argument("--manifest", required=True)
+    parser.add_argument("--train-manifest", required=True)
+    parser.add_argument("--references", required=True)
+    parser.add_argument("--predictions-a", required=True)
+    parser.add_argument("--predictions-b")
+    parser.add_argument("--condition-a")
+    parser.add_argument("--condition-b")
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--label", required=True)
+    args = parser.parse_args(argv)
+    rows = reporting.read_manifest(args.manifest, args.limit, args.train_manifest)
+    systems = {"A": reporting.read_predictions(args.predictions_a, args.condition_a)}
+    if args.predictions_b:
+        systems["B"] = reporting.read_predictions(args.predictions_b, args.condition_b)
+    result = reporting.summarize(rows, read_references(args.references), systems, args.seed,
+                                 label=args.label, provenance={"manifest": args.manifest,
+                                                               "prediction_a": args.predictions_a,
+                                                               "prediction_b": args.predictions_b, **git_info()})
+    reporting.write_report(result, args.out)
     return result
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: python eval/run_eval.py CONFIG.yaml")
-    main(sys.argv[1])
+    cli()
