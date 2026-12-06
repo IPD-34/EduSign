@@ -2,11 +2,12 @@
 Generate them first with: python data/make_manifests.py
 """
 import csv
+from itertools import combinations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MAN = ROOT / "manifests"
-SPLITS = ("train", "val", "test")
+SPLITS = ("train", "val", "test", "strict")
 EXPECTED_COLUMNS = ["clip_id", "article_id", "signer_id", "split"]
 FORBIDDEN_WORDS = ("sentence", "text", "caption", "transcript", "translation", "reference")
 
@@ -48,7 +49,7 @@ def test_no_sentence_column():
 
 def test_splits_share_no_article():
     arts = {s: {r["article_id"] for r in load(s)[1]} for s in SPLITS}
-    for a, b in (("train", "val"), ("train", "test"), ("val", "test")):
+    for a, b in combinations(SPLITS, 2):
         assert not (arts[a] & arts[b]), f"{a}/{b} share articles: {sorted(arts[a] & arts[b])[:5]}"
 
 
@@ -94,7 +95,7 @@ def test_train_subsets_unique_and_nested():
 
 def test_train_subsets_only_train_clips_and_no_leakage():
     train = {r["clip_id"]: r for r in load("train")[1]}
-    other = {n: set(_ids(n)) for n in ("val", "test", "eval300")}
+    other = {n: set(_ids(n)) for n in ("val", "test", "eval300", "strict")}
     for name in SUBSETS:
         for r in load(name)[1]:
             assert r["clip_id"] in train, f"{name}: {r['clip_id']} not in train"
@@ -103,6 +104,16 @@ def test_train_subsets_only_train_clips_and_no_leakage():
         for o, ids in other.items():
             shared = set(_ids(name)) & ids
             assert not shared, f"{name} shares {len(shared)} clips with {o}, e.g. {sorted(shared)[:3]}"
+
+
+def test_strict_is_unseen_signer_set():
+    strict = load("strict")[1]
+    assert strict and {r["signer_id"] for r in strict} <= {"P1", "P27", "P31"}
+    for other in ("train", "val", "test"):
+        rows = load(other)[1]
+        assert not ({r["clip_id"] for r in strict} & {r["clip_id"] for r in rows})
+        assert not ({r["article_id"] for r in strict} & {r["article_id"] for r in rows})
+        assert not ({r["signer_id"] for r in strict} & {r["signer_id"] for r in rows})
 
 
 def test_report_counts():

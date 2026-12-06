@@ -56,6 +56,43 @@ def test_good_files_pass(tmp_path):
     assert cp.check_pose_file(_dump(tmp_path / "b.pkl", _good(256, n_frames=877))) == []   # a capped long clip
 
 
+@pytest.mark.parametrize("field,value,expected", [
+    ("keypoints", "nan", "keypoints contain NaN or infinite values"),
+    ("keypoints", "inf", "keypoints contain NaN or infinite values"),
+    ("scores", "nan", "scores contain NaN or infinite values"),
+    ("scores", "inf", "scores contain NaN or infinite values"),
+])
+def test_nonfinite_values_are_bad(tmp_path, field, value, expected):
+    d = _good()
+    d[field][0].flat[0] = np.nan if value == "nan" else np.inf
+    assert any(expected in p for p in cp.check_pose_file(_dump(tmp_path / "x.pkl", d)))
+
+
+def test_frame_count_must_match_cap(tmp_path):
+    d = _good(257, n_frames=300)
+    problems = cp.check_pose_file(_dump(tmp_path / "x.pkl", d))
+    assert any("keypoints length 257 != min(n_frames, 256) 256" in p for p in problems)
+
+
+def test_out_of_range_coordinates_warn_and_count_only_confident_points(tmp_path, capsys):
+    d = _good(1)
+    d["keypoints"][0][0, 0] = [-0.2, 0.0]       # outside x, score >= 0.3
+    d["keypoints"][0][0, 1] = [0.0, 1.7]        # outside y, score >= 0.3
+    d["keypoints"][0][0, 2] = [1.2, 0.0]        # outside x, low score: not counted
+    d["scores"][0][0, 0] = 0.3
+    d["scores"][0][0, 1] = 1.2                 # scores are not bounded above
+    d["scores"][0][0, 2] = 0.29
+    warning = {}
+    assert cp.check_pose_file(_dump(tmp_path / "x.pkl", d), warning) == []
+    assert warning == {"affected_files": 1, "out_of_range_points": 2}
+
+    poses = tmp_path / "poses"
+    poses.mkdir()
+    _dump(poses / "x.pkl", d)
+    assert cp.main(["--manifest", str(_manifest(tmp_path, ["x"])), "--poses", str(poses)]) == 0
+    assert "OUT_OF_RANGE warnings: files=1 points_with_score_ge_0.3=2" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("name", sorted(BAD_CASES))
 def test_bad_files_are_flagged(tmp_path, name):
     obj, expected = BAD_CASES[name]

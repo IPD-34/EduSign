@@ -22,10 +22,13 @@ from extract_rtmw import MAX_FRAMES, NUM_KPTS, read_clip_ids  # noqa: E402
 KP_SHAPE = (1, NUM_KPTS, 2)
 SC_SHAPE = (1, NUM_KPTS)
 SHOW = 20   # how many ids / problems to list per section
+X_MIN, X_MAX = -0.15, 1.1
+Y_MIN, Y_MAX = -0.25, 1.6
+SCORE_THRESHOLD = 0.3
 
 
-def check_pose_file(path):
-    """Return a list of problems for one .pkl (empty list = OK)."""
+def check_pose_file(path, warning_out=None):
+    """Return problems for one .pkl; optionally append its coordinate warning counts."""
     try:
         with open(path, "rb") as f:
             d = pickle.load(f)
@@ -47,11 +50,34 @@ def check_pose_file(path):
             problems.append("no frames")
         if len(kp) > MAX_FRAMES or len(sc) > MAX_FRAMES:
             problems.append(f"more than {MAX_FRAMES} frames ({len(kp)} keypoints, {len(sc)} scores)")
+        shapes_ok = True
         for name, frames, want in (("keypoints", kp, KP_SHAPE), ("scores", sc, SC_SHAPE)):
             bad = [i for i, a in enumerate(frames) if getattr(a, "shape", None) != want]
             if bad:
+                shapes_ok = False
                 problems.append(f"{name}: {len(bad)} frame(s) with shape != {want}, first at frame {bad[0]} "
                                 f"(shape {getattr(frames[bad[0]], 'shape', type(frames[bad[0]]).__name__)})")
+        if shapes_ok and len(kp) == len(sc) and len(kp) > 0:
+            kp_array = np.concatenate([np.asarray(a) for a in kp], axis=0)
+            sc_array = np.concatenate([np.asarray(a) for a in sc], axis=0)
+            if not np.isfinite(kp_array).all():
+                problems.append("keypoints contain NaN or infinite values")
+            if not np.isfinite(sc_array).all():
+                problems.append("scores contain NaN or infinite values")
+            n = d.get("n_frames")
+            if isinstance(n, (int, np.integer)) and not isinstance(n, bool) and n > 0:
+                expected = min(int(n), MAX_FRAMES)
+                if len(kp) != expected:
+                    problems.append(f"keypoints length {len(kp)} != min(n_frames, {MAX_FRAMES}) {expected}")
+                if len(sc) != expected:
+                    problems.append(f"scores length {len(sc)} != min(n_frames, {MAX_FRAMES}) {expected}")
+            finite = np.isfinite(kp_array).all(axis=-1)
+            outside = finite & ((kp_array[..., 0] < X_MIN) | (kp_array[..., 0] > X_MAX) |
+                                (kp_array[..., 1] < Y_MIN) | (kp_array[..., 1] > Y_MAX))
+            scored = outside & (sc_array >= SCORE_THRESHOLD)
+            if warning_out is not None:
+                warning_out.update({"affected_files": int(outside.any()),
+                                    "out_of_range_points": int(scored.sum())})
     if "n_frames" in d:
         n = d["n_frames"]
         if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or n <= 0:
@@ -81,8 +107,13 @@ def main(argv=None):
     missing = [c for c in expected if c not in on_disk]
     extra = sorted(c for c in on_disk if c not in want)
     bad = {}
+    warning_files = 0
+    warning_points = 0
     for cid, p in on_disk.items():
-        problems = check_pose_file(p)
+        warning = {}
+        problems = check_pose_file(p, warning)
+        warning_files += warning.get("affected_files", 0)
+        warning_points += warning.get("out_of_range_points", 0)
         if problems:
             bad[cid] = problems
 
@@ -94,6 +125,7 @@ def main(argv=None):
         _show("BAD", [f"{cid}: {'; '.join(pr)}" for cid, pr in bad.items()])
     found = len(want & set(on_disk))
     print(f"expected={len(expected)} found={found} missing={len(missing)} bad={len(bad)} extra={len(extra)}")
+    print(f"OUT_OF_RANGE warnings: files={warning_files} points_with_score_ge_{SCORE_THRESHOLD}={warning_points}")
     return 1 if (missing or bad) else 0
 
 

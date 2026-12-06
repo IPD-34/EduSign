@@ -1,0 +1,99 @@
+# EduSign data card
+
+Generated from repository manifests and documentation on 2026-12-04. This card contains no sentence text, references, clips, or pose data.
+
+## Manifest inventory
+
+Counts are data rows excluding the CSV header. Article and signer counts are distinct non-empty values in the corresponding manifest. Hashes are SHA-256 values after normalising line endings to LF (`\n`).
+
+| Manifest | Rows | Articles | Signers | SHA-256 (LF) |
+|---|---:|---:|---:|---|
+| `manifests/train.csv` | 52,526 | 198 | 34 | `611f7e1927be635edb99a434072a63fe02b9215d38201e31c9c58ac8a23b66a3` |
+| `manifests/val.csv` | 4,432 | 25 | 12 | `c6b9f517f2136f1fda6718ba4e271a48b8e51ff788c736a5819a123c8b38e85a` |
+| `manifests/test.csv` | 6,506 | 26 | 32 | `5375a06b9aa5adcb7c0d3acdd811ca585ba80f0284ec7191e45efbd3e2643b7b` |
+| `manifests/strict.csv` | 561 | 5 | 3 | `7abfc00e49a9c756bde1fdff8ae67451e5f952b378e54b46dabcba1cc01dee69` |
+| `manifests/eval300.csv` | 300 | 24 | 27 | `28f54e204aad35b5a71ef3eb407962deb6e2ef5ed451af44a3ab6851c867cb71` |
+| `manifests/train_500.csv` | 500 | 160 | 31 | `c287c9b291f9e6594c5a523c4b451aa7a1706d7af47c0ecf421f1dcf3dfc50c1` |
+| `manifests/train_1k.csv` | 1,000 | 181 | 34 | `1800399fce27c82a922447ced30881822b6045595ed464303621b9252d820403` |
+| `manifests/train_2k.csv` | 2,000 | 191 | 34 | `74bd65eb32f704b99e5e9b9889a20810c76438d48f89598edf79bbdcf81f2657` |
+| `manifests/train_3k.csv` | 3,000 | 194 | 34 | `22a2baf021407a8214002f0bd5eebada6aa8a50afea0aedc7b4e547ef9d40804` |
+| `manifests/edge_text_flags.csv` | 64,025 | 254 | 37 | `8c893631d42e0e377747e9b3627791df0a387ad487d8035f54f77f6cce798fcb` |
+| `manifests/edge_candidates_test.csv` | 200 | 26 | 26 | `7891ee87dedc2dea61da029d711d1035fd683fa8ae6b5375f50381d1f4091db6` |
+| `manifests/edge_eval300_pose_flags.csv` | 300 | 24 | 27 | `81f65be39b53bbc69b730e3f9f18b43c105fb140d3157ca8aff436463b6d03fe` |
+| `manifests/c1_isolated_subset.csv` | 1,000 | n/a (WLASL, no articles) | 51 | `50858b33dae539926b16c6c828412f41f630ab2ccf0f1195ad7db009416344ce` |
+| `manifests/stress_eval.csv` | 500 | 20 | 21 | `037ad89b0c2eabf355eb4c64bae7b2fdd911b710d19767bfc2df5408674d2210` |
+
+## Construction and filtering
+
+- Source: repository-local manifest inputs and code-generated outputs. No source data is copied into this card.
+- Main split: article-disjoint, seed 42, with the code’s 80/10/10 article partition. The resulting clip counts are shown above.
+- Strict split: all clips by signers P1, P27 and P31; 561 clips across 5 articles. Every clip from those signers and every clip from any article containing them is removed from `train.csv`. P31's article also contains clips by another signer; those 241 clips appear in no split. The strict articles are required not to overlap validation or test, and `val.csv`, `test.csv` and `eval300.csv` are unchanged by the P31 addition.
+- Nested training subsets: the original train list is sorted and shuffled once with seed 42; clips removed from `train.csv` (strict-signer clips and the clips in strict articles) are skipped from that shuffled sequence and the first 500/1,000/2,000/3,000 remaining clips are taken. The filtered list is not reshuffled.
+- `eval300.csv`: 300 clips sampled without replacement from the test split with seed 42.
+- Filename/input validation: the manifest builder requires the expected clip filename pattern, a non-empty signer, and unique clip IDs. Invalid or duplicate inputs stop generation.
+- Additional clip filters in `make_manifests.py`: none. In particular, no duration, FPS, word-count, or sentence-length filter is applied there.
+- Edge manifests: derived from the split manifests. Text flags are derived without changing the base splits; edge candidates sample up to 50 test clips per flag with seed 42. Pose flags are derived from `clip_stats.csv`, written during extraction (`data/make_pose_flags.py`), using unvalidated heuristic thresholds. No additional base-dataset filter is applied.
+- RTMW extraction: no additional dataset filter is documented. The extractor resumes existing outputs, caps each clip at 256 frames, and records failures; it does not silently treat failed clips as valid.
+
+## Processing and checks
+
+### RTMW speed and extraction
+
+The following values are reported in repository documentation and were not re-run while creating this card.
+
+- Kaggle Tesla T4, uncapped: reported mean 14.68 s/clip over 20 clips; both detector and pose sessions used CUDA. This exceeded the 5 s/clip rule, so the reported training cap is 3,000 clips.
+- Kaggle Tesla T4, 256-frame cap: reported mean 8.39 s/clip over 20 clips. This is not directly comparable with the uncapped result.
+- Kaggle two-GPU test: reported approximate 1.84x wall-clock speed-up; the test used only 8 clips per shard and should be re-measured for a definitive result.
+- Reported 1k extraction: `eval300` 300/300 found and bad=0; `train_1k` 1,000/1,000 found and bad=0. Reported elapsed extraction times were 1,424 s and 4,546 s respectively, excluding model load and the first clip. Provider and GPU-utilisation output was not retained, so CUDA use for that run is unverified here.
+- Reported 3k projection: about 3.8 h extraction plus about 0.7 h fetching. This is an estimate, not a measurement.
+
+### Pose validation
+
+Reported local check for 171 available `train_3k` clips: `bad=0`; 62 files had coordinate-range warnings; across them, 117 out-of-range points had score >= 0.3. These figures were supplied as prior project results and were not independently re-run while creating this card.
+
+The validator fails NaN/infinite values and frame-count mismatches. It warns, rather than fails, for x outside [-0.15, 1.1] or y outside [-0.25, 1.6]. Scores are not assumed to be bounded by 1.
+
+### Overlay validation
+
+Reported manual visual inspection of 5 clips passed: keypoints were observed on the signer’s hands and face, with no observed mirroring or global offset. This was not independently re-run while creating this card.
+
+## Stress set
+
+`manifests/stress_eval.csv` lists 100 eval300 clips (sampled with seed 42) x 5 degradations = 500 clips: fps15, res360, dark (brightness x0.4), blur (9x9 Gaussian kernel) and crop (centred 75%). All degradation parameters are untuned heuristics (`data/make_stress_set.py`). The degraded clips were generated locally and their poses were extracted on Colab (T4) in 5 chunks of 100. `check_poses.py` passed on each chunk (500 found, 0 missing, 0 bad; reported, not re-run locally). Coordinate-range warnings occurred in 246 files, with 166 points with score >= 0.3 in total. The degraded clips and their poses are derivatives of licensed data and are never committed.
+
+## C1 term sets (Week 5)
+
+Built by `data/make_c1_terms.py` from the sentence text in `local/videos.csv`. The manifests hold IDs and counts only.
+
+| Manifest | Rows | SHA-256 (LF) |
+|---|---:|---|
+| `manifests/c1_terms_test.csv` | 591 | `056f07dddf7f166a29db51f0ae7fe60d9ac9fb945156c6c58562acb0f0583c87` |
+| `manifests/c1_term_stats_test.csv` | 50 | `360ad6ca24bd0e3efbbd1219c5a85dd0fe2d4d73c5e715b6c5d6092fc9311325` |
+| `manifests/c1_terms_dev.csv` | 243 | `f3ef30c251ce97acd958605de44352a4f0a95fec1eaf6281e35bdbf29af81093` |
+| `manifests/c1_term_stats_dev.csv` | 20 | `8eb694efc7adddac978504ffb5f97beb3f0d9ef87934abd1aa4b046060f559cc` |
+
+Counts: the test set has 50 terms, 441 test clips and 150 confirmation clips; the dev set has 20 terms, 183 test clips and 60 confirmation clips. Hashes and row counts were computed from the files when this section was written.
+
+Selection rules as implemented in the script:
+- Tokens are lowercase alphabetic runs of at least 4 letters, counted once per clip. The 2,000 most frequent tokens by clip count in `train.csv` sentences are excluded.
+- Eval clips come from `test.csv` (test set) or `val.csv` (dev set). The confirmation pool is the clips in `train.csv` that are not in `train_3k.csv`.
+- A term is a candidate if it occurs in at least 5 eval clips, 2 distinct eval signers and 2 distinct eval articles, and in at least 3 pool clips. Dev terms may not be in the test terms file.
+- Per term, with seed 42 and clip IDs sorted before sampling: up to 10 eval clips (role `test`) and up to 3 pool clips (role `confirmation`). Confirmation clips are disjoint from the chosen eval clips by clip ID and article ID and prefer signers not among the term's eval clips.
+- Term IDs are T001... (test) and D001... (dev) over the alphabetically sorted terms. The stats files count the clips chosen into the manifest.
+
+The term words are not in the repository: the ID-to-term mapping is kept in local-only files and shared directly.
+
+Limitations: the clips are whole sentences, so embeddings of a clip mix the neighbouring signs with the term. The terms have not been reviewed for fingerspelling or for multiple signs by an ASL-fluent reviewer; the script does not assess either.
+
+## Known issues and limitations
+
+- The Kaggle speed and 1k extraction numbers are reported documentation values, not current-machine reruns; the two-GPU speed-up is explicitly approximate.
+- The train_3k poses were extracted on Colab (T4) into 40 chunk zips and passed check_poses.py per chunk; before the strict-set change, pose IDs in the zips hash-matched the then-current manifests/train_3k.csv (3,000 unique, 0 missing, 0 extra, 0 partial zips; reported, not re-run locally). After P31 was added to the strict set, 17 clips of train_3k were replaced; their poses were extracted on Colab (T4) into extra_17.zip and check_poses.py passed (17 found, 0 bad). Every clip in the new manifests/train_3k.csv now has a saved pose (0 missing; reported, not re-run locally). Coordinate-range warnings were not totalled across chunks.
+- The strict set is signer-disjoint for P1, P27 and P31 relative to the other generated splits, but it contains only three signers and five articles. Generalisation beyond these signers is unverified.
+- ASL Citizen was not found locally. The C1 isolated subset (manifests/c1_isolated_subset.csv: 100 WLASL words x 10 clips, 3 confirm + 7 test, signer-disjoint per word, seed 42) uses WLASL only, because only 2 words have 20 or more existing videos.
+- Coordinate-range warnings are retained for investigation and do not by themselves indicate invalid extraction.
+- The data card does not establish model quality, signer generalisation, browser deployment feasibility, or legal clearance beyond the documented licence constraints; those items remain unverified unless separately reported.
+
+## Licence and handling limits
+
+ASL STEM Wiki clips and their derivatives, including extracted poses, are restricted by the applicable Microsoft non-commercial research licence as documented in the repository. Do not commit, redistribute, upload, or share clips, poses, sentence text, or reference data. Keep restricted material in local ignored paths and regenerate it from permitted identifiers when required. The project’s commercial and patent-use implications remain unverified and require supervisor/legal review.

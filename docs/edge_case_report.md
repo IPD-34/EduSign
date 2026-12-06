@@ -1,6 +1,6 @@
 # Edge-case flag report
 
-Sources: `manifests/edge_text_flags.csv` (text flags, all 64,266 clips) and
+Sources: `manifests/edge_text_flags.csv` (text flags, all 64,025 clips) and
 `manifests/edge_eval300_pose_flags.csv` (pose and video flags, the 300 eval300 clips). The stat distributions are
 the ones printed by `data/make_pose_flags.py`. This report holds counts only: no sentence text and no clip IDs.
 
@@ -15,10 +15,14 @@ Rates are the share of the clips in that split. The text flags come from the sen
 
 | Split | Clips | `has_digit` | `has_acronym` | `long_sentence` | `short_sentence` |
 |---|---|---|---|---|---|
-| train | 53,328 | 13,315 (25.0%) | 4,629 (8.7%) | 5,322 (10.0%) | 5,111 (9.6%) |
+| train | 52,526 | 13,121 (25.0%) | 4,553 (8.7%) | 5,239 (10.0%) | 5,029 (9.6%) |
 | val | 4,432 | 1,014 (22.9%) | 473 (10.7%) | 494 (11.1%) | 373 (8.4%) |
 | test | 6,506 | 1,809 (27.8%) | 1,196 (18.4%) | 564 (8.7%) | 623 (9.6%) |
-| all | 64,266 | 16,138 (25.1%) | 6,298 (9.8%) | 6,380 (9.9%) | 6,107 (9.5%) |
+| strict | 561 | 116 (20.7%) | 44 (7.8%) | 61 (10.9%) | 58 (10.3%) |
+| all | 64,025 | 16,060 (25.1%) | 6,266 (9.8%) | 6,358 (9.9%) | 6,083 (9.5%) |
+
+The strict split holds all clips by signers P1, P27 and P31 (561 clips, 5 articles); those clips and the clips in their
+articles are not in train. The 241 clips by other signers in P31's article are in no split and are not counted here.
 
 The test split has a noticeably higher acronym rate than train (see the `has_acronym` column), so acronym results on test
 are not directly comparable with train-side rates.
