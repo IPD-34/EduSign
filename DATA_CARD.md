@@ -21,6 +21,7 @@ Counts are data rows excluding the CSV header. Article and signer counts are dis
 | `manifests/edge_candidates_test.csv` | 200 | 26 | 26 | `7891ee87dedc2dea61da029d711d1035fd683fa8ae6b5375f50381d1f4091db6` |
 | `manifests/edge_eval300_pose_flags.csv` | 300 | 24 | 27 | `81f65be39b53bbc69b730e3f9f18b43c105fb140d3157ca8aff436463b6d03fe` |
 | `manifests/c1_isolated_subset.csv` | 1,000 | n/a (WLASL, no articles) | 51 | `50858b33dae539926b16c6c828412f41f630ab2ccf0f1195ad7db009416344ce` |
+| `manifests/stress_eval.csv` | 500 | 20 | 21 | `037ad89b0c2eabf355eb4c64bae7b2fdd911b710d19767bfc2df5408674d2210` |
 
 ## Construction and filtering
 
@@ -55,6 +56,10 @@ The validator fails NaN/infinite values and frame-count mismatches. It warns, ra
 ### Overlay validation
 
 Reported manual visual inspection of 5 clips passed: keypoints were observed on the signer’s hands and face, with no observed mirroring or global offset. This was not independently re-run while creating this card.
+
+## Stress set
+
+`manifests/stress_eval.csv` lists 100 eval300 clips (sampled with seed 42) x 5 degradations = 500 clips: fps15, res360, dark (brightness x0.4), blur (9x9 Gaussian kernel) and crop (centred 75%). All degradation parameters are untuned heuristics (`data/make_stress_set.py`). The degraded clips were generated locally and their poses were extracted on Colab (T4) in 5 chunks of 100. `check_poses.py` passed on each chunk (500 found, 0 missing, 0 bad; reported, not re-run locally). Coordinate-range warnings occurred in 246 files, with 166 points with score >= 0.3 in total. The degraded clips and their poses are derivatives of licensed data and are never committed.
 
 ## Known issues and limitations
 
