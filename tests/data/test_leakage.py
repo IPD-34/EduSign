@@ -148,6 +148,22 @@ def test_c1_terms_clips_come_from_the_right_splits_and_roles_are_disjoint():
         assert not {r["article_id"] for r in ev} & {r["article_id"] for r in cf}, f"{p.name}: roles share an article"
 
 
+def test_strict_stats_cover_exactly_the_strict_set():
+    """Only runs when manifests/strict_stats_*.csv exist (python data/make_strict_stats.py)."""
+    strict = load("strict")
+    signers, articles = {r["signer_id"] for r in strict}, {r["article_id"] for r in strict}
+    for name in ("by_signer", "by_article", "by_signer_article"):
+        p = MAN / f"strict_stats_{name}.csv"
+        if not p.exists():
+            continue
+        with open(p, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        assert sum(int(r["clips"]) for r in rows) == len(strict), f"{p.name}: clip counts do not sum to strict.csv"
+        assert {r["signer_id"] for r in rows} <= signers, f"{p.name}: signer outside strict.csv"
+        if "article_id" in rows[0]:
+            assert {r["article_id"] for r in rows} <= articles, f"{p.name}: article outside strict.csv"
+
+
 def test_stress_eval_sources_are_eval300_test_clips_only():
     """Only runs when manifests/stress_eval.csv exists (python data/make_stress_set.py ...)."""
     p = MAN / "stress_eval.csv"
