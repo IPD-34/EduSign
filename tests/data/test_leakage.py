@@ -109,6 +109,22 @@ def test_edge_candidates_are_inside_test_and_disjoint_from_train_and_val():
     assert ids <= values("test", "clip_id")
 
 
+def test_c1_isolated_subset_unique_ids_and_roles_disjoint_by_signer():
+    """Only runs when manifests/c1_isolated_subset.csv exists (python data/make_c1_subset.py --wlasl-root <folder>)."""
+    p = MAN / "c1_isolated_subset.csv"
+    if not p.exists():
+        return
+    with open(p, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    ids = [r["video_id"] for r in rows]
+    assert len(ids) == len(set(ids)), "c1_isolated_subset.csv repeats a video_id"
+    roles = {}
+    for r in rows:
+        roles.setdefault(r["gloss"], {"confirm": set(), "test": set()})[r["role"]].add(r["signer_id"])
+    both = [g for g, d in roles.items() if d["confirm"] & d["test"]]
+    assert not both, f"{len(both)} word(s) have a signer in both roles"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
