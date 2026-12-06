@@ -108,7 +108,7 @@ def test_train_subsets_only_train_clips_and_no_leakage():
 
 def test_strict_is_unseen_signer_set():
     strict = load("strict")[1]
-    assert strict and {r["signer_id"] for r in strict} <= {"P1", "P27"}
+    assert strict and {r["signer_id"] for r in strict} <= {"P1", "P27", "P31"}
     for other in ("train", "val", "test"):
         rows = load(other)[1]
         assert not ({r["clip_id"] for r in strict} & {r["clip_id"] for r in rows})

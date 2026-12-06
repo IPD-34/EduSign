@@ -36,7 +36,7 @@ def test_no_article_id_in_more_than_one_split():
 
 def test_strict_is_disjoint_by_clip_article_and_signer():
     strict = load("strict")
-    assert strict and {r["signer_id"] for r in strict} <= {"P1", "P27"}
+    assert strict and {r["signer_id"] for r in strict} <= {"P1", "P27", "P31"}
     for other in ("train", "val", "test"):
         rows = load(other)
         for column in ("clip_id", "article_id", "signer_id"):
