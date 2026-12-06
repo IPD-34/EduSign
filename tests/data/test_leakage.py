@@ -125,6 +125,23 @@ def test_c1_isolated_subset_unique_ids_and_roles_disjoint_by_signer():
     assert not both, f"{len(both)} word(s) have a signer in both roles"
 
 
+def test_stress_eval_sources_are_eval300_test_clips_only():
+    """Only runs when manifests/stress_eval.csv exists (python data/make_stress_set.py ...)."""
+    p = MAN / "stress_eval.csv"
+    if not p.exists():
+        return
+    with open(p, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert rows, "stress_eval.csv is empty"
+    sources = {r["source_clip_id"] for r in rows}
+    eval_ids = values("eval300", "clip_id")
+    assert sources <= eval_ids, f"{len(sources - eval_ids)} source clips are not in eval300"
+    assert all(r["split"] == "test" for r in rows), "every stress row must have split == test"
+    for other in ("train", "val", "strict"):
+        shared = sources & values(other, "clip_id")
+        assert not shared, f"{len(shared)} stress sources also appear in {other}, e.g. {sorted(shared)[:3]}"
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):
