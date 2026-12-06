@@ -8,8 +8,9 @@ BLOCKED = {"cv2", "rtmlib", "onnxruntime"}
 
 class TrainingOnlyFinder(MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split(".", 1)[0] in BLOCKED:
-            raise ImportError(f"{fullname} is extraction-only; use the env_pose subprocess")
+        # importlib.util.find_spec probes (e.g. torch._dynamo) must not raise.
+        # Extraction packages are absent from the training venv, so real imports
+        # fail normally. training_process still refuses already-imported packages.
         return None
 
 

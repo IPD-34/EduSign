@@ -38,8 +38,16 @@ class EarlyStopping:
 
 
 def validate_config(cfg):
+    validate_preparation_config(cfg)
+    if cfg.get("references") is None:
+        raise ValueError("missing config fields: ['references']")
+    return cfg
+
+
+def validate_preparation_config(cfg):
+    """Validate reference-independent inputs before selecting manifest clip IDs."""
     needed = ("stage", "train_manifest", "train_guard_manifest", "validation_manifest", "eval_manifest",
-              "pose_dir", "references", "unisign_dir", "checkpoint", "out_dir", "lr_lora", "lr_projection",
+              "pose_dir", "unisign_dir", "checkpoint", "out_dir", "lr_lora", "lr_projection",
               "epochs", "batch_size", "gradient_accumulation", "label_smoothing", "seed",
               "validation_subset_size", "patience")
     missing = [k for k in needed if k not in cfg or cfg[k] is None]

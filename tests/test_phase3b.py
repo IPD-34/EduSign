@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -91,16 +91,36 @@ def test_verified_pin_fixture_and_real_mismatch():
         {"package":"accelerate", "expected":"==1.16.0", "installed":"1.15.0"}]
 
 
-def test_training_import_guard_blocks_extraction_libraries():
+def test_training_import_guard_allows_availability_probes():
     from core.training_imports import TrainingOnlyFinder
     finder = TrainingOnlyFinder()
-    for name in ("cv2", "rtmlib", "onnxruntime", "onnxruntime.capi"):
-        with pytest.raises(ImportError, match="extraction-only"):
-            finder.find_spec(name)
+    for name in ("onnxruntime", "cv2", "rtmlib.sub", "rtmlib", "onnxruntime.capi"):
+        assert finder.find_spec(name) is None
     assert finder.find_spec("numpy") is None
     tree = ast.parse((kr.REPO / "notebooks" / "kaggle_run.py").read_text())
     imported = {a.name.split('.')[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     assert not imported & {"cv2", "rtmlib", "onnxruntime", "extract_rtmw"}
+
+
+@pytest.mark.parametrize("name", ["onnxruntime", "cv2", "rtmlib"])
+def test_training_process_refuses_already_imported_package(monkeypatch, name):
+    from core.training_imports import training_process
+    monkeypatch.setitem(sys.modules, name, ModuleType(name))
+    with pytest.raises(RuntimeError, match="extraction modules already imported"):
+        with training_process():
+            pytest.fail("already-imported extraction package was admitted")
+
+
+def test_training_process_allows_non_blocked_import(monkeypatch):
+    import importlib
+    from core.training_imports import BLOCKED, training_process
+    # Isolate the test from extraction imports made by legacy test collection.
+    for name in BLOCKED:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    monkeypatch.delitem(sys.modules, "fractions", raising=False)
+    with training_process():
+        fractions = importlib.import_module("fractions")
+        assert fractions.Fraction(1, 2) + fractions.Fraction(1, 2) == 1
 
 
 def reference_backend(tmp_path):
@@ -204,3 +224,82 @@ def test_prepare_and_run_base_without_adapter(tmp_path, monkeypatch):
     monkeypatch.setattr(run_eval, "main", lambda cfg, **kwargs: calls.append((cfg,kwargs)))
     backend.run(None)
     assert calls[0][0]["adapter_path"] is None and calls[0][1]["json_only"] is True
+
+
+@pytest.fixture
+def train_prepare_backend(tmp_path, monkeypatch):
+    from train import train_lora as tr
+    backend = reference_backend(tmp_path)
+    backend.cfg.update(mode="train", profile="train-prepare",
+                       run=kr.load_config(kr.REPO / "experiments/kaggle_smoke.yaml", expand=False)["run"])
+    backend.inputs = {"unisign_dir": str(tmp_path / "unisign"), "checkpoint": str(tmp_path / "base")}
+    train = [{"clip_id": cid} for cid in ("t2", "t1")]
+    val = [{"clip_id": "v1"}]
+    events = []
+    def manifests(cfg):
+        events.append("manifests")
+        return train, val
+    def references(ids):
+        assert ids == ["t1", "t2", "v1"]
+        events.append("references")
+        return str(backend.reference_temp / "references.csv")
+    validate = tr.validate_config
+    def final_validation(cfg):
+        events.append("validation")
+        assert cfg["references"] == str(backend.reference_temp / "references.csv")
+        return validate(cfg)
+    monkeypatch.setattr(tr, "manifest_sets", manifests)
+    monkeypatch.setattr(tr, "validate_config", final_validation)
+    monkeypatch.setattr(backend, "ensure_references", references)
+    monkeypatch.setattr(run_eval, "read_references", lambda p: {cid: "PRIVATE_MEMORY_ONLY" for cid in ("t1", "t2", "v1")})
+    return backend, events, validate
+
+
+def test_train_prepare_resolves_references_before_final_validation(train_prepare_backend, capsys, caplog):
+    backend, events, _ = train_prepare_backend
+    assert backend.prepare() == ["t1", "t2", "v1"]
+    assert events == ["manifests", "references", "validation"]
+    captured = capsys.readouterr()
+    assert "PRIVATE_MEMORY_ONLY" not in captured.out + captured.err + caplog.text
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_train_validation_requires_references(train_prepare_backend, missing):
+    backend, _, validate = train_prepare_backend
+    backend.prepare()
+    cfg = dict(backend.run_cfg)
+    if missing:
+        del cfg["references"]
+    else:
+        cfg["references"] = None
+    with pytest.raises(ValueError, match="missing config fields:.*references"):
+        validate(cfg)
+
+
+def test_train_prepare_keeps_reference_coverage_check(train_prepare_backend, monkeypatch, capsys, caplog):
+    backend, events, _ = train_prepare_backend
+    monkeypatch.setattr(run_eval, "read_references", lambda p: {"t1": "PRIVATE_MEMORY_ONLY", "t2": "PRIVATE_MEMORY_ONLY"})
+    with pytest.raises(ValueError, match="reference source does not cover selected manifests"):
+        backend.prepare()
+    assert events == ["manifests", "references", "validation"]
+    captured = capsys.readouterr()
+    assert "PRIVATE_MEMORY_ONLY" not in captured.out + captured.err + caplog.text
+
+
+@pytest.mark.parametrize("field,value", [("seed", None), ("validation_subset_size", 0), ("stage", 0)])
+def test_train_prepare_validates_inputs_before_manifest_selection(train_prepare_backend, field, value):
+    backend, events, _ = train_prepare_backend
+    backend.cfg["run"][field] = value
+    with pytest.raises(ValueError):
+        backend.prepare()
+    assert events == []
+
+
+def test_train_prepare_rejects_unresolved_references(train_prepare_backend, monkeypatch):
+    backend, _, validate = train_prepare_backend
+    monkeypatch.setattr(backend, "ensure_references", lambda ids: None)
+    # Use the real strict validator, without the ordering spy's path assertion.
+    from train import train_lora as tr
+    monkeypatch.setattr(tr, "validate_config", validate)
+    with pytest.raises(ValueError, match="missing config fields:.*references"):
+        backend.prepare()

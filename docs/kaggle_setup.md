@@ -54,9 +54,11 @@ Optional/unverified training versions excluded from the pin check: torchvision,
 sentencepiece, timm, einops, pandas, rouge, safetensors, packaging, setuptools,
 wheel, tqdm, Pillow, decord, deepspeed and remaining transitive dependencies. Some are needed by
 Uni-Sign imports. Their compatibility is UNKNOWN until checked in the actual
-training venv; no versions are guessed. The code rejects imports of cv2, rtmlib
-and onnxruntime in the training process. Restart in a fresh training process if
-a notebook kernel has already imported extraction libraries.
+training venv; no versions are guessed. The training venv does not install cv2,
+rtmlib or onnxruntime, so real imports fail normally. The guard only refuses to
+start in a process that already imported them; it permits availability probes
+such as torch._dynamo's importlib.util.find_spec calls. Restart in a fresh
+training process if a notebook kernel has already imported extraction libraries.
 
 For an already prepared operator training venv, use it directly. If creating one,
 set `EDUSIGN_PY311` to the actual Python 3.11 executable and

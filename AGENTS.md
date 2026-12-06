@@ -46,6 +46,8 @@
   extraction uses a separate configured env_pose Python 3.10 subprocess. Never
   import cv2, rtmlib or onnxruntime into training. Prepend env_pose nvidia/*/lib
   directories to the child LD_LIBRARY_PATH and require active CUDA providers first.
+  The training venv does not install these packages; the guard only refuses a
+  process that already imported them and allows importlib availability probes.
 - Sentence text may exist only in configured session cache/git-ignored temporary
   storage, never saved output or Kaggle inputs/Datasets. Finalize removes references.
 - Official P1 strict set is manifests/strict.csv: 468 clips (P27 443, P1 25),

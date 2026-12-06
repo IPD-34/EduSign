@@ -174,8 +174,8 @@ class RealBackend:
         if "adapter" in self.inputs:
             run["adapter_path"] = self.inputs["adapter"]
         if self.cfg["mode"] == "train":
-            from train.train_lora import validate_config, manifest_sets
-            validate_config(run)
+            from train.train_lora import validate_config, validate_preparation_config, manifest_sets
+            validate_preparation_config(run)
             train, val = manifest_sets(run)
             rows = train + val
             latest = latest_checkpoint(checkpoint_dir)
@@ -190,6 +190,8 @@ class RealBackend:
         self.run_cfg = run
         ids = sorted({r["clip_id"] for r in rows})
         run["references"] = self.ensure_references(ids)
+        if self.cfg["mode"] == "train":
+            validate_config(run)
         from eval.run_eval import read_references
         references = read_references(run["references"])
         if {r["clip_id"] for r in rows} - set(references):
