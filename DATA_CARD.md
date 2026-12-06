@@ -20,6 +20,7 @@ Counts are data rows excluding the CSV header. Article and signer counts are dis
 | `manifests/edge_text_flags.csv` | 64,266 | 254 | 37 | `64f320b9a6dfc6b0eb6e2988063adc4b36a4969bd7dd99ed80d74cc82aa43f1f` |
 | `manifests/edge_candidates_test.csv` | 200 | 26 | 26 | `7891ee87dedc2dea61da029d711d1035fd683fa8ae6b5375f50381d1f4091db6` |
 | `manifests/edge_eval300_pose_flags.csv` | 300 | 24 | 27 | `81f65be39b53bbc69b730e3f9f18b43c105fb140d3157ca8aff436463b6d03fe` |
+| `manifests/c1_isolated_subset.csv` | 1,000 | n/a (WLASL, no articles) | 51 | `50858b33dae539926b16c6c828412f41f630ab2ccf0f1195ad7db009416344ce` |
 
 ## Construction and filtering
 
@@ -60,6 +61,7 @@ Reported manual visual inspection of 5 clips passed: keypoints were observed on 
 - The Kaggle speed and 1k extraction numbers are reported documentation values, not current-machine reruns; the two-GPU speed-up is explicitly approximate.
 - All 3,000 train_3k poses were extracted on Colab (T4) into 40 chunk zips and passed check_poses.py per chunk; pose IDs in the zips hash-match manifests/train_3k.csv (3,000 unique, 0 missing, 0 extra, 0 partial zips; reported, not re-run locally). Coordinate-range warnings were not totalled across chunks.
 - The strict set is signer-disjoint for P1 and P27 relative to the other generated splits, but it contains only two signers and four articles. Generalisation beyond these signers is unverified.
+- ASL Citizen was not found locally. The C1 isolated subset (manifests/c1_isolated_subset.csv: 100 WLASL words x 10 clips, 3 confirm + 7 test, signer-disjoint per word, seed 42) uses WLASL only, because only 2 words have 20 or more existing videos.
 - Coordinate-range warnings are retained for investigation and do not by themselves indicate invalid extraction.
 - The data card does not establish model quality, signer generalisation, browser deployment feasibility, or legal clearance beyond the documented licence constraints; those items remain unverified unless separately reported.
 
