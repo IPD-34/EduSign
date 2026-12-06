@@ -29,12 +29,28 @@ class Translator:
         self.model, self.loader, self.device = model.eval(), loader, device
 
     @torch.no_grad()
-    def translate(self, pose_array, beam=4):
+    def translate(self, pose_array, beam=4, *, bias_terms=None, bias=None):
         if beam != 4:
             raise ValueError("generation is fixed at beam=4, max_new_tokens=100")
+        if (bias_terms is None) != (bias is None):
+            raise ValueError("bias_terms and bias must be supplied together")
+        processor = None
+        if bias_terms is not None:
+            from core.decode import TermBiasProcessor
+            processor = TermBiasProcessor(bias_terms, bias, prompt_len=1)
         sample = runtime.pose_sample(self.loader, retained_to_raw(pose_array))
         src, tgt = self.loader.collate_fn([sample])
-        sequences, scores = runtime.generate(self.model, runtime.to_device(src, self.device), tgt)
+        if processor is None:
+            sequences, scores = runtime.generate(self.model, runtime.to_device(src, self.device), tgt)
+        else:
+            pre = self.model(runtime.to_device(src, self.device), tgt)
+            out = self.model.mt5_model.generate(inputs_embeds=pre["inputs_embeds"], attention_mask=pre["attention_mask"],
+                                                num_beams=4, max_new_tokens=100, do_sample=False,
+                                                return_dict_in_generate=True, output_scores=True,
+                                                logits_processor=[processor])
+            scores = self.model.mt5_model.compute_transition_scores(out.sequences, out.scores,
+                                                                   out.beam_indices, normalize_logits=True)
+            sequences = out.sequences
         tokens = sequences[0, 1:1 + scores.shape[1]].tolist()
         length = len(tokens)
         eos = self.model.mt5_tokenizer.eos_token_id
@@ -61,7 +77,11 @@ def load_model(adapter_path=None, *, config_path=None):
     return _default
 
 
-def translate(pose_array, beam=4):
+def translate(pose_array, beam=4, *, bias_terms=None, bias=None):
+    if (bias_terms is None) != (bias is None):
+        raise ValueError("bias_terms and bias must be supplied together")
     if _default is None:
         raise RuntimeError("call load_model first")
-    return _default.translate(pose_array, beam)
+    if bias_terms is None:
+        return _default.translate(pose_array, beam)
+    return _default.translate(pose_array, beam, bias_terms=bias_terms, bias=bias)
