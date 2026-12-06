@@ -61,6 +61,30 @@ Reported manual visual inspection of 5 clips passed: keypoints were observed on 
 
 `manifests/stress_eval.csv` lists 100 eval300 clips (sampled with seed 42) x 5 degradations = 500 clips: fps15, res360, dark (brightness x0.4), blur (9x9 Gaussian kernel) and crop (centred 75%). All degradation parameters are untuned heuristics (`data/make_stress_set.py`). The degraded clips were generated locally and their poses were extracted on Colab (T4) in 5 chunks of 100. `check_poses.py` passed on each chunk (500 found, 0 missing, 0 bad; reported, not re-run locally). Coordinate-range warnings occurred in 246 files, with 166 points with score >= 0.3 in total. The degraded clips and their poses are derivatives of licensed data and are never committed.
 
+## C1 term sets (Week 5)
+
+Built by `data/make_c1_terms.py` from the sentence text in `local/videos.csv`. The manifests hold IDs and counts only.
+
+| Manifest | Rows | SHA-256 (LF) |
+|---|---:|---|
+| `manifests/c1_terms_test.csv` | 591 | `056f07dddf7f166a29db51f0ae7fe60d9ac9fb945156c6c58562acb0f0583c87` |
+| `manifests/c1_term_stats_test.csv` | 50 | `360ad6ca24bd0e3efbbd1219c5a85dd0fe2d4d73c5e715b6c5d6092fc9311325` |
+| `manifests/c1_terms_dev.csv` | 243 | `f3ef30c251ce97acd958605de44352a4f0a95fec1eaf6281e35bdbf29af81093` |
+| `manifests/c1_term_stats_dev.csv` | 20 | `8eb694efc7adddac978504ffb5f97beb3f0d9ef87934abd1aa4b046060f559cc` |
+
+Counts: the test set has 50 terms, 441 test clips and 150 confirmation clips; the dev set has 20 terms, 183 test clips and 60 confirmation clips. Hashes and row counts were computed from the files when this section was written.
+
+Selection rules as implemented in the script:
+- Tokens are lowercase alphabetic runs of at least 4 letters, counted once per clip. The 2,000 most frequent tokens by clip count in `train.csv` sentences are excluded.
+- Eval clips come from `test.csv` (test set) or `val.csv` (dev set). The confirmation pool is the clips in `train.csv` that are not in `train_3k.csv`.
+- A term is a candidate if it occurs in at least 5 eval clips, 2 distinct eval signers and 2 distinct eval articles, and in at least 3 pool clips. Dev terms may not be in the test terms file.
+- Per term, with seed 42 and clip IDs sorted before sampling: up to 10 eval clips (role `test`) and up to 3 pool clips (role `confirmation`). Confirmation clips are disjoint from the chosen eval clips by clip ID and article ID and prefer signers not among the term's eval clips.
+- Term IDs are T001... (test) and D001... (dev) over the alphabetically sorted terms. The stats files count the clips chosen into the manifest.
+
+The term words are not in the repository: the ID-to-term mapping is kept in local-only files and shared directly.
+
+Limitations: the clips are whole sentences, so embeddings of a clip mix the neighbouring signs with the term. The terms have not been reviewed for fingerspelling or for multiple signs by an ASL-fluent reviewer; the script does not assess either.
+
 ## Known issues and limitations
 
 - The Kaggle speed and 1k extraction numbers are reported documentation values, not current-machine reruns; the two-GPU speed-up is explicitly approximate.
