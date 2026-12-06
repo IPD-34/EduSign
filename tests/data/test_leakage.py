@@ -125,6 +125,29 @@ def test_c1_isolated_subset_unique_ids_and_roles_disjoint_by_signer():
     assert not both, f"{len(both)} word(s) have a signer in both roles"
 
 
+def test_c1_terms_clips_come_from_the_right_splits_and_roles_are_disjoint():
+    """Only runs for the sets whose manifests/c1_terms_<set>.csv exists (python data/make_c1_terms.py build ...)."""
+    for set_name, eval_split in (("test", "test"), ("dev", "val")):
+        p = MAN / f"c1_terms_{set_name}.csv"
+        if not p.exists():
+            continue
+        with open(p, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        assert rows, f"{p.name} is empty"
+        ev = [r for r in rows if r["role"] == "test"]
+        cf = [r for r in rows if r["role"] == "confirmation"]
+        assert ev and cf and len(ev) + len(cf) == len(rows), f"{p.name}: unknown role"
+        bad = {r["clip_id"] for r in ev} - values(eval_split, "clip_id")
+        assert not bad, f"{p.name}: {len(bad)} test clips are not in {eval_split}.csv"
+        cf_ids = {r["clip_id"] for r in cf}
+        assert cf_ids <= values("train", "clip_id"), f"{p.name}: confirmation clips outside train.csv"
+        for other in ("train_3k", "strict"):
+            shared = cf_ids & values(other, "clip_id")
+            assert not shared, f"{p.name}: {len(shared)} confirmation clips are in {other}.csv"
+        assert not {r["clip_id"] for r in ev} & cf_ids, f"{p.name}: roles share a clip"
+        assert not {r["article_id"] for r in ev} & {r["article_id"] for r in cf}, f"{p.name}: roles share an article"
+
+
 def test_stress_eval_sources_are_eval300_test_clips_only():
     """Only runs when manifests/stress_eval.csv exists (python data/make_stress_set.py ...)."""
     p = MAN / "stress_eval.csv"
