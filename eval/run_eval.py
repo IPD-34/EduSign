@@ -191,6 +191,37 @@ def write_predictions(out_dir, clip_ids, hyps, cfg):
     return pred
 
 
+def validate_predictions_dir(cfg):
+    """Optional session-only export; never saved output or an input mount."""
+    if cfg.get("predictions_dir") is None:
+        return None
+    from core.session import within
+    path, work = Path(cfg["predictions_dir"]).resolve(), Path(cfg["working_root"]).resolve()
+    if path == work or not within(path, work):
+        raise ValueError("predictions_dir must be strictly under working_root")
+    roots = [cfg.get("output_root", cfg.get("out_dir")), cfg["kaggle_input_root"],
+             *cfg.get("kaggle_inputs", {}).values()]
+    if any(root is None or within(path, root) or within(root, path) for root in roots):
+        raise ValueError("predictions_dir must be outside saved output and every Kaggle input")
+    return path
+
+
+def write_session_predictions(ids, hyps, cfg, control):
+    directory = validate_predictions_dir(cfg)
+    if directory is None:
+        return None
+    label = cfg.get("label", "zero-shot")
+    if not label or Path(label).name != label or '/' in label or '\\' in label:
+        raise ValueError("prediction label must be a single filename component")
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{label}_{control}.csv"
+    with path.open('w', newline='', encoding='utf-8') as fh:
+        writer = csv.DictWriter(fh, fieldnames=['id', 'condition', 'hypothesis'])
+        writer.writeheader()
+        writer.writerows({'id': cid, 'condition': control, 'hypothesis': text} for cid, text in zip(ids, hyps))
+    return path
+
+
 def write_metrics(out_dir, cfg, result):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -320,6 +351,7 @@ def evaluate_run(clip_ids, refs, cfg, load_pose, translate_fn, device, versions,
 # ---------------------------------------------------------------- main
 def main(config_path, session=None, json_only=False):
     cfg = validate_config(dict(config_path)) if isinstance(config_path, dict) else load_config(config_path)
+    validate_predictions_dir(cfg)
     # resolve inputs before the model build changes the working directory
     if not cfg.get("train_manifest"):
         raise ValueError("train_manifest is required for the clip/article leakage guard")
@@ -361,12 +393,13 @@ def main(config_path, session=None, json_only=False):
 
 
 def evaluate_manifest(rows, refs, cfg, load_pose, translate_fn, device, versions, track_gpu=False, session=None):
-    """One manifest, all controls, paired CIs and breakdowns. No prediction writes.
+    """One manifest, all controls, paired CIs, breakdowns, optional session exports.
 
     The model is built once outside this function. Per-control resources cover
     translation only; total_resources in main additionally covers build/reporting.
     Injectable pose/translation functions let CPU tests use arrays and mocks only.
     """
+    validate_predictions_dir(cfg)
     ids = [r["clip_id"] for r in rows]
     selected = CONTROLS if cfg["control"] == "all" else (cfg["control"],)
     systems, resources = {}, {}
@@ -384,6 +417,7 @@ def evaluate_manifest(rows, refs, cfg, load_pose, translate_fn, device, versions
                                              "num_beams": NUM_BEAMS, "max_new_tokens": MAX_NEW_TOKENS})
     for control in selected:
         result["systems"][control]["resources"] = resources[control]
+        write_session_predictions(ids, [systems[control][cid] for cid in ids], cfg, control)
     return result
 
 

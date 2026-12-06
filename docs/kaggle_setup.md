@@ -6,8 +6,8 @@ CPU/mock checks are distinguished from real Kaggle verification.
 
 ## Verified input layout
 
-The operator supplied these paths. They appear only in YAML or documented env
-defaults, never in Python implementation code:
+These are the operator's current dataset names and mount layout; verify with
+the preflight. They are not guaranteed names for a future upload:
 
 | Input | Operator-verified location |
 |---|---|
@@ -50,38 +50,39 @@ The local inspected environment has accelerate **1.15.0**, so a real local
 admission would fail against **1.16.0**. Dry-run still uses CPU mocks.
 Do not silently change the operator's verified pin to match local software.
 
-Optional/unverified training versions excluded from the pin check: torchvision,
-sentencepiece, timm, einops, pandas, rouge, safetensors, packaging, setuptools,
-wheel, tqdm, Pillow, decord, deepspeed and remaining transitive dependencies. Some are needed by
-Uni-Sign imports. Their compatibility is UNKNOWN until checked in the actual
-training venv; no versions are guessed. The training venv does not install cv2,
-rtmlib or onnxruntime, so real imports fail normally. The guard only refuses to
+Additional operator-verified packages are recorded separately in
+`requirements-kaggle-extras.txt`: sentencepiece 0.2.3, einops (unpinned),
+torchvision 0.26.0+cu128, pillow 13.0.0, pandas 2.1.4 and protobuf 4.25.3.
+The runner's pin check continues to read only requirements-kaggle.txt and its
+requirements-local.txt include; neither file was changed. The preflight checks
+the expanded pinned set in experiments/kaggle_expected.yaml. Unpinned dependency
+versions remain UNKNOWN, as enumerated there; no versions are invented.
+
+Do not install cv2, rtmlib, onnxruntime, deepspeed, decord, timm, scipy,
+matplotlib or scikit-learn in the training venv. The training venv does not install
+the extraction packages, so real imports fail normally. The guard only refuses to
 start in a process that already imported them; it permits availability probes
 such as torch._dynamo's importlib.util.find_spec calls. Restart in a fresh
 training process if a notebook kernel has already imported extraction libraries.
 
-For an already prepared operator training venv, use it directly. If creating one,
-set `EDUSIGN_PY311` to the actual Python 3.11 executable and
-`EDUSIGN_TRAIN_VENV` to its desired directory. Interpreter mount paths and an
-approved CUDA wheel index, if needed, are UNKNOWN here. The verified venv flags
-permit inheriting the existing operator CUDA/optional stack without guessing
-versions:
+From the writable repo copy, build the training environment with uv. These
+commands use the operator's verified package versions and cu128 index. uv flags
+were checked with local --help; none of these installation commands were run locally.
+The operator's training Python was 3.11.18; preflight fails if the selected
+Python or installed package versions differ from the expected facts.
 
 ```bash
-"$EDUSIGN_PY311" -m venv --system-site-packages "$EDUSIGN_TRAIN_VENV"
-"$EDUSIGN_TRAIN_VENV/bin/python" -m pip install -r requirements-kaggle.txt
+uv venv /kaggle/working/venv --python 3.11
+export EDUSIGN_TRAIN_VENV=/kaggle/working/venv
+uv pip install --python "$EDUSIGN_TRAIN_VENV/bin/python" --index-url https://download.pytorch.org/whl/cu128 'torch==2.11.0+cu128'
+uv pip install --python "$EDUSIGN_TRAIN_VENV/bin/python" 'transformers==4.40.0' 'tokenizers==0.19.1' 'peft==0.10.0' 'numpy==1.26.4' 'sacrebleu==2.6.0' 'rouge-score==0.1.2' 'pyyaml==6.0.3' 'pytest==8.2.2' 'accelerate==1.16.0' 'huggingface-hub==0.36.2' 'sentencepiece==0.2.3' einops 'pillow==13.0.0' 'pandas==2.1.4' 'protobuf==4.25.3'
+uv pip install --python "$EDUSIGN_TRAIN_VENV/bin/python" --no-deps --index-url https://download.pytorch.org/whl/cu128 'torchvision==0.26.0+cu128'
 ```
 
-Inputs: actual Python 3.11/base environment, both requirements files, and package
-availability. If CUDA wheels are not already available, use only an
-operator-verified index, with pip's verified flag (URL deliberately not guessed):
-
-```bash
-"$EDUSIGN_TRAIN_VENV/bin/python" -m pip install --extra-index-url "$EDUSIGN_VERIFIED_TORCH_INDEX" -r requirements-kaggle.txt
-```
-
-These are later setup commands, not commands run locally. Inherited package
-visibility does not authorize importing extraction libraries in training.
+Do not bulk-install the extras file with dependency resolution for torchvision;
+the verified torchvision operation is the separate --no-deps command above.
+Never install unpinned pandas: the operator observed pandas 3.x/numpy 2.x break
+the environment. Keep protobuf pinned at 4.25.3 for the tokenizer path.
 
 Extraction: env_pose is Python 3.10, built with the existing P1 project:
 
@@ -114,7 +115,23 @@ RTMW is initialized once per batch, not once per clip.
 
 ## Session paths, references, and variables
 
-Choose actual values for:
+Set the operator's current session directories:
+
+```bash
+export EDUSIGN_SESSION_WORKING_ROOT=/tmp/edusign_session
+export EDUSIGN_SAVED_OUTPUT=/kaggle/working/saved_output
+export EDUSIGN_TRAIN_VENV=/kaggle/working/venv
+export EDUSIGN_POSE_PYTHON="$EDUSIGN_WORK_REPO/env_pose/.venv/bin/python"
+export EDUSIGN_SESSION_LIMIT_SECONDS EDUSIGN_SESSION_RESERVE_SECONDS
+```
+
+The actual limit/reserve values are UNKNOWN; set both before preflight. For an
+adapter run set/export EDUSIGN_EVAL_ADAPTER to the actual existing adapter;
+that file's path is UNKNOWN here. /kaggle/temp does not exist. A session reset
+wipes venvs, /tmp and extraction/reference caches; rebuild and re-extract as needed.
+The writable EDUSIGN_WORK_REPO location is operator supplied, not a guessed mount.
+
+Variables required by the YAMLs:
 
 - `EDUSIGN_SESSION_WORKING_ROOT`: temporary session working directory.
 - `EDUSIGN_SAVED_OUTPUT`: a separate adapter/JSON saving directory.
@@ -154,7 +171,30 @@ in the cache. Never save/export/upload the cache as notebook output or a Dataset
 
 ## Exact later commands and inputs
 
+Order: **preflight, dry-run, real run, finalize**. Gate G1 must run after both
+real evaluations and before finalization deletes references/predictions.
 From the writable repo copy, using the actual training interpreter:
+
+```bash
+"$EDUSIGN_TRAIN_VENV/bin/python" -B scripts/kaggle_preflight.py experiments/kaggle_smoke.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_smoke.yaml --dry-run
+```
+
+Preflight takes one YAML. It verifies its environment variables, every configured
+input, all four expected byte sizes, exact pinned training/extraction versions,
+CUDA availability and active pose provider, offline tokenizer length (250100,
+legacy=False), availability probes, and the real prepare validation with temporary
+synthetic references that are deleted afterwards. It imports the runner's repo
+modules and run_batch_unisign without constructing the translation model or loading
+the translation checkpoint. Its extraction probe creates an ONNX pose session:
+run this **only on Kaggle**, never locally under the CPU/mock restriction.
+It reuses core.extraction_process.subprocess_environment for LD_LIBRARY_PATH.
+It reports free bytes for working_root and /kaggle/working, plus limit/reserve.
+Any FAIL exits nonzero; do not continue to the real run on a failed preflight.
+No preflight on a real Kaggle environment was performed locally.
+
+Replace the config argument in both commands for each intended profile. After
+successful preflight and dry-run, the existing real commands are:
 
 ```bash
 "$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300_zero_shot.yaml
@@ -200,6 +240,84 @@ Input: the same configured YAML. It validates cache/reference bounds then remove
 cache, including all reference text, media, poses and optimizer state; permitted
 saved adapter/JSON output remains. Kaggle UI output selection and cross-session
 persistence remain team/supervisor decisions; fallback is re-extraction each session.
+
+## Session-only predictions and the exact eval300 G1 sequence
+
+The active eval main/evaluate_manifest path previously wrote only summary metrics;
+the legacy write_predictions helper defines `id,condition,hypothesis`. Gate G1's
+read_real_predictions already accepts it. Optional **top-level** predictions_dir
+defaults to null (no exports). When set, the notebook passes it into the eval
+config; after scoring, files are `<run label>_real.csv`, `_zeroed.csv` and
+`_shuffled.csv`, with those same three columns. No gate format change was needed.
+Null behavior and existing decoding/settings remain unchanged.
+
+predictions_dir must be strictly under working_root and disjoint from saved output,
+the configured Kaggle input root and every individual kaggle_inputs path. Finalize
+deletes the configured predictions directory, including when it is outside cache.
+It never prints prediction/reference contents. Never save/upload this directory.
+
+Operator inputs required below: an actual EDUSIGN_EVAL_ADAPTER; actual
+EDUSIGN_BASE_OUTPUT and EDUSIGN_ADAPTER_OUTPUT directories (distinct saved metrics
+locations); EDUSIGN_SESSION_PREDICTIONS strictly under the session working root,
+outside both saved directories; EDUSIGN_G1_OUTPUT_DIR for metrics-only G1 reports;
+and the previously listed session/environment/input settings. These additional
+operator-selected paths are UNKNOWN until supplied. No path is guessed here.
+
+This command creates two **new local config files** from the existing YAMLs;
+it changes only the explicit output location and enables the new optional field.
+Run from the writable repo copy. Export the named operator variables first.
+
+```bash
+"$EDUSIGN_TRAIN_VENV/bin/python" -B - <<'PY'
+import os
+from pathlib import Path
+import yaml
+for name, output in [('kaggle_eval300_zero_shot', 'EDUSIGN_BASE_OUTPUT'), ('kaggle_eval300', 'EDUSIGN_ADAPTER_OUTPUT')]:
+    source = Path('experiments') / (name + '.yaml')
+    cfg = yaml.safe_load(source.read_text())
+    cfg['predictions_dir'] = os.environ['EDUSIGN_SESSION_PREDICTIONS']
+    cfg['output_root'] = os.environ[output]
+    source.with_name(name + '.local.yaml').write_text(yaml.safe_dump(cfg, sort_keys=False))
+PY
+"$EDUSIGN_TRAIN_VENV/bin/python" -B scripts/kaggle_preflight.py experiments/kaggle_eval300_zero_shot.local.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300_zero_shot.local.yaml --dry-run
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300_zero_shot.local.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B scripts/kaggle_preflight.py experiments/kaggle_eval300.local.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300.local.yaml --dry-run
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300.local.yaml
+export EDUSIGN_G1_BASELINE_PREDICTIONS="$EDUSIGN_SESSION_PREDICTIONS/kaggle_eval300_zero_shot_real.csv"
+export EDUSIGN_G1_FINETUNED_PREDICTIONS="$EDUSIGN_SESSION_PREDICTIONS/kaggle_eval300_real.csv"
+export EDUSIGN_G1_BASELINE_METADATA="$EDUSIGN_BASE_OUTPUT/summary.json"
+export EDUSIGN_G1_FINETUNED_METADATA="$EDUSIGN_ADAPTER_OUTPUT/summary.json"
+export EDUSIGN_G1_CONTROLS_METRICS="$EDUSIGN_ADAPTER_OUTPUT/summary.json"
+export EDUSIGN_REFERENCES="$EDUSIGN_SESSION_WORKING_ROOT/edusign-session-cache/references/references.csv"
+"$EDUSIGN_TRAIN_VENV/bin/python" -B eval/gate_g1.py --config experiments/gate_g1_eval300.yaml
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300_zero_shot.local.yaml --finalize
+"$EDUSIGN_TRAIN_VENV/bin/python" -B notebooks/kaggle_run.py experiments/kaggle_eval300.local.yaml --finalize
+```
+
+Stop after any failing preflight/run; the lines above are a sequence, not permission
+to ignore failures. G1 input requirements additionally include
+experiments/gate_g1_eval300.yaml, manifests/eval300.csv, manifests/train.csv,
+both actual real-pose prediction CSVs, their corresponding summary metadata,
+the adapter's all-control summary and the shared session references. The reference
+path shown uses the unchanged cache/reference fields of these exact source YAMLs.
+G1 uses existing thresholds and rejects mismatched decoding, metadata or IDs.
+The commands/fields were inspected; real Kaggle execution and outcomes are UNKNOWN.
+
+## Operator's supplied eval300 baseline (not a new local run)
+
+300 clips, seed 42, 1000 resamples:
+
+| Pose | BLEU | chrF | ROUGE-L |
+|---|---:|---:|---:|
+| real | 3.93 | 25.25 | 21.04 |
+| zeroed | 0.00 | 10.45 | 0.03 |
+| shuffled | 0.13 | 14.90 | 7.72 |
+
+16 of 27 signers have fewer than 10 clips; per-signer rows are unreliable on
+eval300. CIs and input artifact paths for the supplied numbers are UNKNOWN here.
+These are reference observations, not new acceptance thresholds.
 
 ## Measured extraction planning, not Kaggle-limit guesses
 
@@ -264,7 +382,7 @@ Subprocess tests execute a fake interpreter script that emits numeric/ID-only JS
 not RTMW. CUDA/CPU provider branches, nonzero exits, partial output, LD path
 construction, reference bounds/finalization and null adapters are tested with mocks.
 
-### Pytest exit check (2026-12-06)
+### Earlier Phase 3b pytest exit check (historical, 2026-12-06)
 
 The full CPU/mock/no-artifact command above: **170 passed, 91 skipped**, zero
 failures and zero collection errors, in 122.60 seconds. Skips preserve the local
@@ -272,12 +390,12 @@ no-model/no-artifact rule. Legacy real-artifact tests now include the official
 strict split when checking the already committed ID-only flags; no manifests or
 flag data were changed.
 
-### Leakage exit check
+### Earlier Phase 3b leakage exit check (historical)
 
 **8 passed** in 5.06 seconds, including official strict clip/article/signer
 disjointness against train, val, test and eval300.
 
-### Dry-run exit check
+### Earlier Phase 3b dry-run exit check (historical)
 
 Exit 0; `status: dry_run_complete`, `n_clips: 2`, `gpu_count: 0`,
 `gpu_hours: null`, `peak_gpu_mem_mb: null`. Fetch/extraction/epoch events were
@@ -288,3 +406,109 @@ the operator-verified Kaggle versions. No packages were installed or downloaded.
 
 Kaggle CLI metadata JSON schemas/upload flags remain UNKNOWN and unverified;
 existing text checklists are not CLI-ready. No Kaggle CLI upload commands are used.
+
+## Rehearsal/import/preflight/upload additions
+
+New rehearsal tests exercise real preparation and reference selection for all five
+existing Kaggle YAMLs with the real ID manifests and synthetic session references.
+There were no production ordering/missing-field failures; no Task 1 production
+lines needed changing. The prediction-related notebook changes belong to Task 4.
+The rehearsal's initial failed assertion expected three reference reads; the real
+flow reads twice (post-fetch verification, then prepare coverage). That new test
+assertion was corrected; production code was not changed for it.
+
+Static import audit (never imports Uni-Sign):
+
+```bash
+python -B scripts/audit_imports.py --repo . --unisign-dir "$EDUSIGN_UNISIGN_DIR"
+```
+
+Input: the actual read-only checkout path. Locally the operator-specified checkout
+was supplied explicitly as the CLI argument, never baked into implementation code.
+The audit prints top-level/function scope, try/except handling, transitive local
+reachability and module-to-distribution classification. Imported scripts/data code
+is marked IN-PROCESS. run_batch_unisign's sys.modules stubs identify deepspeed and
+decord as STUBBED; neither should be installed in the training venv. Unreachable
+demo/offline imports are listed but do not fail training admission. This is static
+analysis of import statements, not a guarantee about arbitrary dynamic imports.
+
+Build the upload folder locally (no uploads or downloads):
+
+```bash
+python -B scripts/build_kaggle_folder.py --repo .
+```
+
+It replaces only the checked repo/kaggle_build path and creates
+kaggle_build/edusign_kaggle. It applies the requested directory/file exclusions;
+env_pose contains only pyproject.toml and uv.lock. It rejects forbidden extensions,
+files over 5 MB, text-like CSV headers and missing required paths.
+
+**Known build failure:** manifests/edge_text_flags.csv contains the boolean column
+names long_sentence and short_sentence, which match the requested substring rule.
+The builder correctly exits nonzero. That manifest was not edited, excluded, or
+renamed, and the check was not relaxed. Do not upload this failed build as approved.
+DECISION NEEDED before resolving the failure: exclude this ID/boolean CSV from the
+upload, or retain it and leave the build rejected? Neither was chosen.
+
+When the build folder exists, exclude the copied tests from repository collection:
+
+```bash
+python -B -m pytest -p no:cacheprovider --ignore=kaggle_build --cpu-synthetic-only --mock-session-only --no-artifact-files -q
+python -B -m pytest -p no:cacheprovider tests/data/test_leakage.py -q
+```
+
+All installation/probe/real-run commands above are later Kaggle commands. Local
+tests use fake files and mocked subprocess results; no real tokenizer, model,
+ONNX session, checkpoint, training or network operation was run. The operator's
+actual writable repo copy path, adapter path, extra saved/prediction/G1 directories,
+session limit/reserve and future runtime results remain UNKNOWN. Unpinned
+dependency versions and Kaggle CLI metadata/upload flags remain UNKNOWN.
+
+### Current pytest exit check (rehearsal additions)
+
+Full CPU/mock/no-artifact suite, with --ignore=kaggle_build: **220 passed,
+91 skipped**, zero failures and zero collection errors, in 216.85 seconds.
+The new focused suite passed 37 tests before the additional prediction-wiring
+case; all 38 new cases are included in the full-suite count. No existing test
+needed modification. git diff --check passed. The core requirements files,
+train/train_lora.py, existing Kaggle YAMLs and eval/gate_g1.py were unchanged.
+
+### Current leakage exit check
+
+**8 passed**; the full suite also includes those eight tests. No real data,
+inference, checkpoint loading, extraction, downloads or training were run.
+
+## Actual static audit output
+
+Command exit 0: `imports=408 failures=0`. No UNKNOWN or BLOCKED import occurs in
+an IN-PROCESS file. The following are **all** UNKNOWN/BLOCKED records; every one
+is NOT-REACHABLE from the training seeds/run_batch_unisign.py:
+
+```text
+C:\Users\l\Desktop\personb\Uni-Sign\demo\online_inference.py:11 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\online_inference.py:15 | <module> | NOT-REACHABLE | rtmlib | BLOCKED | rtmlib | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\pose_extraction.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\pose_extraction.py:9 | <module> | NOT-REACHABLE | rtmlib | BLOCKED | rtmlib | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\body_with_feet_demo.py:2 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\body_with_feet_demo.py:3 | <module> | NOT-REACHABLE | rtmlib | BLOCKED | rtmlib | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\hand_demo.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\hand_demo.py:5 | <module> | NOT-REACHABLE | rtmlib | BLOCKED | rtmlib | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\base.py:5 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\base.py:11 | check_mps_support | NOT-REACHABLE | onnxruntime | BLOCKED | onnxruntime | True | True
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\base.py:62 | __init__ | NOT-REACHABLE | onnxruntime | BLOCKED | onnxruntime | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\base.py:69 | __init__ | NOT-REACHABLE | openvino.runtime | UNKNOWN | openvino | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\object_detection\rtmdet.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\object_detection\yolox.py:4 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\pose_estimation\pre_processings.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\tools\pose_estimation\rtmo.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmlib\visualization\draw.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmo_demo.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\rtmo_demo.py:5 | <module> | NOT-REACHABLE | rtmlib | BLOCKED | rtmlib | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\webui.py:1 | <module> | NOT-REACHABLE | gradio | UNKNOWN | gradio | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\webui.py:4 | <module> | NOT-REACHABLE | rtmlib | BLOCKED | rtmlib | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\wholebody_demo.py:3 | <module> | NOT-REACHABLE | cv2 | BLOCKED | cv2 | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\demo\rtmlib-main\wholebody_demo.py:5 | <module> | NOT-REACHABLE | rtmlib | BLOCKED | rtmlib | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\fine_tuning.py:13 | <module> | NOT-REACHABLE | timm.optim | UNKNOWN | timm | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\fine_tuning.py:295 | evaluate | NOT-REACHABLE | bleurt | UNKNOWN | bleurt | False | False
+C:\Users\l\Desktop\personb\Uni-Sign\SLRT_metrics.py:271 | translation_performance | NOT-REACHABLE | rouge | UNKNOWN | rouge | False | False
+```

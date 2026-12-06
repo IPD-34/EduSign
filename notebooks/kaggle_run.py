@@ -169,6 +169,12 @@ class RealBackend:
         run.update(unisign_dir=self.inputs["unisign_dir"], checkpoint=self.inputs["checkpoint"],
                    pose_dir=str(self.cache_root / "pose"),
                    out_dir=str(self.output), checkpoint_dir=str(checkpoint_dir))
+        if self.cfg.get("predictions_dir") is not None:
+            from eval.run_eval import validate_predictions_dir
+            run.update(predictions_dir=self.cfg["predictions_dir"], working_root=self.cfg["working_root"],
+                       output_root=str(self.output), kaggle_input_root=self.cfg["kaggle_input_root"],
+                       kaggle_inputs=self.inputs)
+            validate_predictions_dir(run)
         if "init_adapter" in self.inputs:
             run["init_adapter"] = self.inputs["init_adapter"]
         if "adapter" in self.inputs:
@@ -435,8 +441,14 @@ def main(argv=None):
         cache, _ = safe_layout(cfg["working_root"], cfg["cache_root"], cfg["output_root"], cfg["kaggle_input_root"])
         if cfg.get("reference_temp_dir"):
             reference_temp_dir(cfg, cache)  # finalize must cover all reference text
+        predictions = None
+        if cfg.get("predictions_dir") is not None:
+            from eval.run_eval import validate_predictions_dir
+            predictions = validate_predictions_dir(cfg)
         if cache.exists():
             shutil.rmtree(cache)
+        if predictions is not None and predictions.exists():
+            shutil.rmtree(predictions)
         print("validated temporary cache removed; saved adapter/JSON output retained")
         return None
     result = execute(cfg, dry_run=args.dry_run)

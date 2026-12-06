@@ -1,0 +1,72 @@
+# Operator-verified facts, not measurements made by the local preflight tests.
+training_python: 3.11.18
+training:
+  torch: 2.11.0+cu128
+  torchvision: 0.26.0+cu128
+  transformers: 4.40.0
+  tokenizers: 0.19.1
+  peft: 0.10.0
+  numpy: 1.26.4
+  sacrebleu: 2.6.0
+  rouge-score: 0.1.2
+  pyyaml: 6.0.3
+  pytest: 8.2.2
+  sentencepiece: 0.2.3
+  pillow: 13.0.0
+  pandas: 2.1.4
+  protobuf: 4.25.3
+  accelerate: 1.16.0
+  huggingface-hub: 0.36.2
+training_unpinned:
+  - einops
+  - safetensors
+  - nltk
+  - tqdm
+  - regex
+  - requests
+  - six
+  - joblib
+  - psutil
+  - packaging
+  - filelock
+  - fsspec
+  - absl-py
+  - tabulate
+  - portalocker
+  - lxml
+  - colorama
+  - defusedxml
+  - cloudpickle
+  - click
+  - python-dateutil
+  - pytz
+  - tzdata
+  - jinja2
+  - markupsafe
+  - sympy
+  - mpmath
+  - networkx
+  - triton
+  - iniconfig
+  - pluggy
+  - cuda-bindings
+  - cuda-pathfinder
+  - cuda-toolkit
+  - typing-extensions
+  - setuptools
+  - nvidia-*
+training_absent: [cv2, rtmlib, onnxruntime, deepspeed, decord, timm, scipy, matplotlib, scikit-learn]
+extraction_python: 3.10.22
+extraction:
+  onnxruntime-gpu: 1.22.0
+  rtmlib: 0.0.16
+  remotezip: 0.12.3
+  opencv-contrib-python: 4.9.0.80
+  pandas: 2.1.4
+  numpy: 1.26.4
+sizes:
+  checkpoint: 1186924838
+  det_model: 20283006
+  pose_model: 128976616
+  mt5: 2329735129
+tokenizer_size: 250100
