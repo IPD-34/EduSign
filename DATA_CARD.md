@@ -46,11 +46,11 @@ The following values are reported in repository documentation and were not re-ru
 - Kaggle Tesla T4, 256-frame cap: reported mean 8.39 s/clip over 20 clips. This is not directly comparable with the uncapped result.
 - Kaggle two-GPU test: reported approximate 1.84x wall-clock speed-up; the test used only 8 clips per shard and should be re-measured for a definitive result.
 - Reported 1k extraction: `eval300` 300/300 found and bad=0; `train_1k` 1,000/1,000 found and bad=0. Reported elapsed extraction times were 1,424 s and 4,546 s respectively, excluding model load and the first clip. Provider and GPU-utilisation output was not retained, so CUDA use for that run is unverified here.
-- Reported 3k projection: about 3.8 h extraction plus about 0.7 h fetching. This is an estimate, not a measurement.
+- Colab T4, measured: the 3k set took about 10.7 s per clip including fetch and check (40 chunks of 75); the Week 6 set (756 clips, 11 chunks) took about 150 minutes, about 11.9 s per clip. These are reported run times, not re-run.
 
 ### Pose validation
 
-Reported local check for 171 available `train_3k` clips: `bad=0`; 62 files had coordinate-range warnings; across them, 117 out-of-range points had score >= 0.3. These figures were supplied as prior project results and were not independently re-run while creating this card.
+Reported local check for 171 available `train_3k` clips: `bad=0`; 62 files had coordinate-range warnings; across them, 117 out-of-range points had score >= 0.3. These figures were supplied as prior project results and were not independently re-run while creating this card. The full 3k set was checked per chunk on Colab; see Known issues.
 
 The validator fails NaN/infinite values and frame-count mismatches. It warns, rather than fails, for x outside [-0.15, 1.1] or y outside [-0.25, 1.6]. Scores are not assumed to be bounded by 1.
 
@@ -129,6 +129,7 @@ Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written b
 - Freeze date: 2026-12-07. `manifests/SHA256SUMS` lists the 24 manifests with their SHA-256 (LF-normalised), one line per file, sorted by name. SHA-256 (LF) of `manifests/SHA256SUMS` itself: `45922fda81ca0c964f48b568f6376d28a58d1096da3e7f1cdc24bbc15d67030e` (computed when this section was written).
 - Verify: `python data/freeze_manifests.py check` (exit 1 on any missing, extra or changed file). `tests/data/test_frozen_manifests.py` runs the same check, so CI enforces it.
 - Rebuild check: `data/make_manifests.py --videos <videos.csv> --out <folder>` rebuilds the nine split manifests into another folder, and `tests/data/test_rebuild.py` compares them with the committed files byte for byte (LF-normalised). It needs `local/videos.csv` and is skipped in CI.
+- `manifests/SHA256SUMS` is pinned to LF line endings by `.gitattributes`.
 - Rule: any manifest change needs `python data/freeze_manifests.py write`, a row in `docs/decision_log.md` and a note to P2.
 
 ## Reproduce (Week 8)
@@ -166,6 +167,15 @@ Fresh machine:
 4. Run the command above.
 5. Expect 17 `OK` and 7 `SKIPPED` with `videos.csv` alone: 16 files need only `videos.csv`, plus `stress_eval.csv`, which rebuilds from the rebuilt eval300 manifest. The 7 skipped are the two C1 term sets (4 files), the two pose-flag files, and `c1_isolated_subset`. With the term lists, stats and WLASL folder supplied, expect 24 `OK`.
 
+## Duplicate sentences (Week 7)
+
+`manifests/duplicate_sentences.csv` (1,625 rows) lists clips whose sentence also occurs in another article. It holds integer group ids and no text (built by `data/find_duplicate_sentences.py`).
+
+- The 64,025 clips have 57,381 distinct normalised sentences. Normalisation: NFKC, lowercase, punctuation to space, whitespace collapsed.
+- 412 groups span 2 or more articles. Clips in such groups per split: train 1,360, val 102, test 151, strict 12, eval300 10.
+- Eval clips whose sentence also appears in train: val 85, test 140 (2.2% of 6,506), strict 12, eval300 9.
+- Splits are article-disjoint, not sentence-disjoint. Duplicates are identified but not removed. Overlap is measured against all of train, not train_3k.
+
 ## Known issues and limitations
 
 - The Kaggle speed and 1k extraction numbers are reported documentation values, not current-machine reruns; the two-GPU speed-up is explicitly approximate.
@@ -178,3 +188,5 @@ Fresh machine:
 ## Licence and handling limits
 
 ASL STEM Wiki clips and their derivatives, including extracted poses, are restricted by the applicable Microsoft non-commercial research licence as documented in the repository. Do not commit, redistribute, upload, or share clips, poses, sentence text, or reference data. Keep restricted material in local ignored paths and regenerate it from permitted identifiers when required. The project’s commercial and patent-use implications remain unverified and require supervisor/legal review.
+
+Poses for the Week 6 strict and edge sets (756 clips) were shared with P2 only, through a private Drive folder, on the supervisor's approval of 5 Dec 2026 (see `docs/decision_log.md`). That approval does not cover sharing beyond P2. Nothing from the restricted data is in the repository.
