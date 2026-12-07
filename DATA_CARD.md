@@ -1,6 +1,6 @@
 # EduSign data card
 
-Generated from repository manifests and documentation on 2026-12-04. This card contains no sentence text, references, clips, or pose data.
+Generated from repository manifests and documentation on 2026-12-07. This card contains no sentence text, references, clips, or pose data.
 
 ## Manifest inventory
 
@@ -100,8 +100,7 @@ Hashes and row counts were computed from the files when this section was written
 - Strict set: 561 clips, 3 signers, 5 articles, 18,098.7 s in total. P27 has 79% of the clips and 85% of the duration, and P1 has only 25 clips, so per-signer results are noisy.
 - Edge candidates (`manifests/edge_candidates_test.csv`): 200 rows, 195 unique clips, 50 per flag (`has_acronym`, `has_digit`, `long_sentence`, `short_sentence`).
 - `week6_pose_clips.csv` lists the 756 clips (561 strict + 195 edge) for pose extraction.
-- Poses for all 756 clips were extracted on Colab (T4) in chunks of 75. `check_poses.py` passed and was re-run locally on all 756 poses: expected=756 found=756 missing=0 bad=0 extra=0, out-of-range warnings in 396 files with 55 points at score >= 0.3. The pose ID-set hash is `71381e040d808479`. Out-of-range coordinate warnings occurred in 396 files, with 55 points at score >= 0.3.
-- Of the 561 strict clips, 510 have a pose of exactly 256 frames, meaning the original clip was longer than 256 frames and was capped at the Uni-Sign limit (counted locally from `local/poses_week6`; all 561 strict poses were found there).
+- Poses for all 756 clips were extracted on Colab (T4) in chunks of 75. `check_poses.py` passed and was re-run locally on all 756 poses: expected=756 found=756 missing=0 bad=0 extra=0, out-of-range warnings in 396 files with 55 points at score >= 0.3. The pose ID-set hash is `71381e040d808479`.
 - The poses are not in the repository. They are shared with P2 on the supervisor's approval of 5 Dec 2026.
 
 Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written by `data/make_pose_flags.py` from the Colab `clip_stats.csv` files; counts of clips):
@@ -121,7 +120,7 @@ Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written b
 - `multi_person` fires on 290 of 561 strict clips (51.7%), against 13.7% on eval300. The extractor keeps the largest detected box and does not check that it is the signer.
 - The fps mode (30) was computed from these 756 clips only, not from the 1,300-row stats file used for eval300. fps ranges from 14.97 to 62.5.
 - `left_dominant` is an unvalidated motion proxy (left wrist path length above 1.5 times the right), not a handedness label.
-- Frame cap (poses with exactly 256 frames): strict 510 of 561 (90.9%), edge 134 of 195 (68.7%). Poses for eval300, train_3k and stress were only partly present on the analysis machine, so they are not reported here.
+- Frame cap (poses with exactly 256 frames, meaning the original clip was longer than 256 frames and was capped at the Uni-Sign limit; counted locally from `local/poses_week6`, where all 561 strict and 195 edge poses were found): strict 510 of 561 (90.9%), edge 134 of 195 (68.7%). Poses for eval300, train_3k and stress were only partly present on the analysis machine, so they are not reported here.
 
 
 ## Known issues and limitations

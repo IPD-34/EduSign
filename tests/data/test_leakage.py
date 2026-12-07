@@ -6,6 +6,8 @@ import csv
 from itertools import combinations
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 MAN = ROOT / "manifests"
 SPLITS = ("train", "val", "test", "strict")
@@ -162,6 +164,55 @@ def test_strict_stats_cover_exactly_the_strict_set():
         assert {r["signer_id"] for r in rows} <= signers, f"{p.name}: signer outside strict.csv"
         if "article_id" in rows[0]:
             assert {r["article_id"] for r in rows} <= articles, f"{p.name}: article outside strict.csv"
+
+
+def _rows_or_skip(name):
+    p = MAN / f"{name}.csv"
+    if not p.exists():
+        pytest.skip(f"manifests/{name}.csv not present")
+    with open(p, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def test_week6_pose_clips_are_strict_plus_unique_edge_candidates():
+    rows = _rows_or_skip("week6_pose_clips")
+    strict = [r["clip_id"] for r in _rows_or_skip("strict")]
+    edge = {r["clip_id"] for r in _rows_or_skip("edge_candidates_test")}
+    ids = [r["clip_id"] for r in rows]
+    assert len(ids) == len(set(ids)), "week6_pose_clips.csv repeats a clip_id"
+    assert set(ids) == set(strict) | edge and len(ids) == len(set(strict) | edge)
+    want = {c: ("strict" if c in set(strict) else "edge") for c in ids}      # a clip in both groups counts as strict
+    wrong = [r["clip_id"] for r in rows if r["group"] != want[r["clip_id"]]]
+    assert not wrong, f"{len(wrong)} clips have the wrong group"
+    assert {r["group"] for r in rows} <= {"strict", "edge"}
+
+
+def test_week6_pose_flags_cover_exactly_the_week6_clips():
+    flags = [r["clip_id"] for r in _rows_or_skip("edge_week6_pose_flags")]
+    clips = [r["clip_id"] for r in _rows_or_skip("week6_pose_clips")]
+    assert len(flags) == len(set(flags)), "edge_week6_pose_flags.csv repeats a clip_id"
+    assert set(flags) == set(clips) and len(flags) == len(clips)
+
+
+@pytest.mark.parametrize("set_name", ["test", "dev"])
+def test_c1_term_stats_match_the_term_manifest(set_name):
+    rows = _rows_or_skip(f"c1_terms_{set_name}")
+    stats = _rows_or_skip(f"c1_term_stats_{set_name}")
+    assert [r["term_id"] for r in stats] == sorted({r["term_id"] for r in rows}), "stats and manifest list different terms"
+    for st in stats:
+        mine = [r for r in rows if r["term_id"] == st["term_id"]]
+        assert int(st["eval_clips"]) == sum(r["role"] == "test" for r in mine), st["term_id"]
+        assert int(st["confirm_clips"]) == sum(r["role"] == "confirmation" for r in mine), st["term_id"]
+
+
+def test_small_train_subsets_have_no_eval_clips_and_are_nested():
+    subsets = {n: {r["clip_id"] for r in _rows_or_skip(n)} for n in ("train_500", "train_1k", "train_2k", "train_3k")}
+    forbidden = {n: {r["clip_id"] for r in _rows_or_skip(n)} for n in ("val", "test", "strict", "eval300")}
+    for name in ("train_500", "train_1k", "train_2k"):
+        for other, ids in forbidden.items():
+            shared = subsets[name] & ids
+            assert not shared, f"{name} shares {len(shared)} clips with {other}"
+    assert subsets["train_500"] <= subsets["train_1k"] <= subsets["train_2k"] <= subsets["train_3k"]
 
 
 def test_stress_eval_sources_are_eval300_test_clips_only():
