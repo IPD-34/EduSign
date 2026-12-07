@@ -239,3 +239,16 @@ def test_no_word_in_anything_written_under_manifests(world):
             assert w not in content, f"{p.name} contains a word from the sentences"
     # the id <-> term file stays under local/
     assert "quantum" in (world[2] / "c1_terms_test_ids.csv").read_text(encoding="utf-8")
+
+
+def test_out_manifests_writes_elsewhere_and_leaves_the_input_folder_alone(world, tmp_path):
+    build_test(world)                                                    # default location: next to the inputs
+    default = {n: (world[1] / n).read_bytes() for n in ("c1_terms_test.csv", "c1_term_stats_test.csv")}
+    for n in default:
+        (world[1] / n).unlink()
+    other = tmp_path / "rebuilt"
+    tf = world[2] / "c1_terms_test.txt"
+    assert run(world, "--out-manifests", str(other), "build", "--set", "test", "--terms", str(tf)) == 0
+    assert not (world[1] / "c1_terms_test.csv").exists() and not (world[1] / "c1_term_stats_test.csv").exists()
+    assert {n: (other / n).read_bytes() for n in default} == default      # same bytes as the default location
+    assert (world[2] / "c1_terms_test_ids.csv").exists()                  # the local ids file still goes to --local

@@ -114,3 +114,31 @@ def test_existing_outputs_are_skipped(setup, capsys):
                     "--manifest-out", str(mo), "--n", "5"]) == 0
     assert (target.stat().st_mtime_ns, target.read_bytes()) == before
     assert "written=0 skipped (already existed)=5" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- --manifest-only
+def test_manifest_only_matches_the_full_run_and_touches_no_video(setup, monkeypatch):
+    tmp_path, clips, manifest = setup
+    _, full = _run(tmp_path, clips, manifest, "full")
+    monkeypatch.setattr(ms, "_read_frames", lambda *a, **k: pytest.fail("a video was read"))
+    monkeypatch.setattr(ms, "write_video", lambda *a, **k: pytest.fail("a video was written"))
+    only = tmp_path / "only.csv"
+    # no --clips and no --out: nothing but the manifest is needed
+    assert ms.main(["--manifest", str(manifest), "--manifest-only", "--manifest-out", str(only), "--n", "5"]) == 0
+    assert only.read_bytes() == full.read_bytes()
+    assert not (tmp_path / "out_only").exists()
+
+
+def test_clips_and_out_are_still_required_without_manifest_only(setup):
+    _, _, manifest = setup
+    with pytest.raises(SystemExit):
+        ms.main(["--manifest", str(manifest)])
+
+
+def test_real_manifest_only_rebuild_matches_the_committed_stress_manifest(tmp_path):
+    real = ROOT / "manifests" / "stress_eval.csv"
+    if not (ROOT / "manifests" / "eval300.csv").exists() or not real.exists():
+        pytest.skip("manifests/eval300.csv or manifests/stress_eval.csv not present")
+    out = tmp_path / "stress_eval.csv"
+    assert ms.main(["--manifest-only", "--manifest-out", str(out)]) == 0
+    assert out.read_bytes().replace(b"\r\n", b"\n") == real.read_bytes().replace(b"\r\n", b"\n")
