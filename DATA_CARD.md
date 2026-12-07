@@ -85,6 +85,24 @@ The term words are not in the repository: the ID-to-term mapping is kept in loca
 
 Limitations: the clips are whole sentences, so embeddings of a clip mix the neighbouring signs with the term. The terms have not been reviewed for fingerspelling or for multiple signs by an ASL-fluent reviewer; the script does not assess either.
 
+## Week 6: strict and edge pose sets
+
+| Manifest | Rows | SHA-256 (LF) |
+|---|---:|---|
+| `manifests/strict_stats_by_signer.csv` | 3 | `63201356683e75182170e285de53e4bafef48cc3bb3708f4ffb6257a1561eff7` |
+| `manifests/strict_stats_by_article.csv` | 5 | `9c52ed78bc804cb2ee2a1509d7c044ea43503c8d4bcefbd2c77cd778b00fea42` |
+| `manifests/strict_stats_by_signer_article.csv` | 5 | `34015700d706e7f41b0546a81f84e36db9419d3adfac986629b1b6b82034f479` |
+| `manifests/week6_pose_clips.csv` | 756 | `731bcbd73e629ee585c483c325e31ba0a926a75aca4a193f9a858a4c4a1df336` |
+
+Hashes and row counts were computed from the files when this section was written.
+
+- Strict set: 561 clips, 3 signers, 5 articles, 18,098.7 s in total. P27 has 79% of the clips and 85% of the duration, and P1 has only 25 clips, so per-signer results are noisy.
+- Edge candidates (`manifests/edge_candidates_test.csv`): 200 rows, 195 unique clips, 50 per flag (`has_acronym`, `has_digit`, `long_sentence`, `short_sentence`).
+- `week6_pose_clips.csv` lists the 756 clips (561 strict + 195 edge) for pose extraction.
+- Poses for all 756 clips were extracted on Colab (T4) in chunks of 75. `check_poses.py` passed and was re-run locally on all 756 poses: expected=756 found=756 missing=0 bad=0 extra=0, out-of-range warnings in 396 files with 55 points at score >= 0.3. The pose ID-set hash is `71381e040d808479`. Out-of-range coordinate warnings occurred in 396 files, with 55 points at score >= 0.3.
+- Of the 561 strict clips, 510 have a pose of exactly 256 frames, meaning the original clip was longer than 256 frames and was capped at the Uni-Sign limit (counted locally from `local/poses_week6`; all 561 strict poses were found there).
+- The poses are not in the repository. They are shared with P2 on the supervisor's approval of 5 Dec 2026.
+
 ## Known issues and limitations
 
 - The Kaggle speed and 1k extraction numbers are reported documentation values, not current-machine reruns; the two-GPU speed-up is explicitly approximate.
