@@ -15,8 +15,9 @@ Also writes manifests/eval300.csv: 300 clips sampled uniformly at random (seed 4
 And nested train subsets manifests/train_{500,1k,2k,3k}.csv: train clip_ids sorted, shuffled once with seed 42, the
 first 500/1000/2000/3000 taken (each file is a prefix of the next, rows kept in shuffled order), same columns.
 
-Usage (from the repo root):  python data/make_manifests.py
+Usage (from the repo root):  python data/make_manifests.py [--videos local/videos.csv] [--out manifests]
 """
+import argparse
 import csv
 import random
 import re
@@ -65,10 +66,15 @@ def split_articles(article_ids, seed=SEED):
     return {"train": set(arts[:n_train]), "val": set(arts[n_train:n_train + n_val]), "test": set(arts[n_train + n_val:])}
 
 
-def main():
-    if not SRC.exists():
-        sys.exit(f"{SRC} not found. Copy the dataset's videos.csv to local/videos.csv (local/ is git-ignored).")
-    rows = read_index(SRC)
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--videos", type=Path, default=SRC, help="the dataset index CSV (default local/videos.csv)")
+    ap.add_argument("--out", type=Path, default=OUT, help="folder to write the manifests into (default manifests/)")
+    args = ap.parse_args(argv)
+    src, out = args.videos, args.out
+    if not src.exists():
+        sys.exit(f"{src} not found. Copy the dataset's videos.csv to local/videos.csv (local/ is git-ignored).")
+    rows = read_index(src)
     if len({r[0] for r in rows}) != len(rows):
         sys.exit("clip ids are not unique - not guessing, stopping.")
     parts = split_articles(r[1] for r in rows)
@@ -78,13 +84,13 @@ def main():
     strict_rows = sorted((r for r in rows if r[2] in STRICT_SIGNERS), key=lambda r: r[0])
     original_train_rows = sorted((r for r in rows if r[1] in parts["train"]), key=lambda r: r[0])
     train_rows = [r for r in original_train_rows if r[1] not in strict_articles and r[2] not in STRICT_SIGNERS]
-    OUT.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     for split in ("train", "val", "test"):
         if split == "train":
             sel = train_rows
         else:
             sel = sorted((r for r in rows if r[1] in parts[split]), key=lambda r: r[0])
-        with open(OUT / f"{split}.csv", "w", newline="", encoding="utf-8") as f:
+        with open(out / f"{split}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(FIELDS)
             w.writerows((cid, aid, sid, split) for cid, aid, sid in sel)
@@ -93,7 +99,7 @@ def main():
             test_rows = sel
         elif split == "train":
             train_rows = sel
-    with open(OUT / "strict.csv", "w", newline="", encoding="utf-8") as f:
+    with open(out / "strict.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(FIELDS)
         w.writerows((cid, aid, sid, "strict") for cid, aid, sid in strict_rows)
@@ -103,7 +109,7 @@ def main():
     if len(test_rows) < EVAL_N:
         sys.exit(f"test split has only {len(test_rows)} clips, need {EVAL_N} for eval300 - not guessing, stopping.")
     sample = sorted(random.Random(SEED).sample(test_rows, EVAL_N), key=lambda r: r[0])   # uniform over clips, no replacement
-    with open(OUT / "eval300.csv", "w", newline="", encoding="utf-8") as f:
+    with open(out / "eval300.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(FIELDS)
         w.writerows((cid, aid, sid, "test") for cid, aid, sid in sample)
@@ -116,7 +122,7 @@ def main():
     random.Random(SEED).shuffle(shuffled)
     for name, k in SUBSETS:
         sub = [r for r in shuffled if r[0] in train_ids][:k]   # skip every clip no longer in train.csv
-        with open(OUT / f"{name}.csv", "w", newline="", encoding="utf-8") as f:
+        with open(out / f"{name}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(FIELDS)
             w.writerows((cid, aid, sid, "train") for cid, aid, sid in sub)
