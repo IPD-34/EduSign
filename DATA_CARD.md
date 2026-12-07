@@ -22,6 +22,7 @@ Counts are data rows excluding the CSV header. Article and signer counts are dis
 | `manifests/edge_eval300_pose_flags.csv` | 300 | 24 | 27 | `81f65be39b53bbc69b730e3f9f18b43c105fb140d3157ca8aff436463b6d03fe` |
 | `manifests/c1_isolated_subset.csv` | 1,000 | n/a (WLASL, no articles) | 51 | `50858b33dae539926b16c6c828412f41f630ab2ccf0f1195ad7db009416344ce` |
 | `manifests/stress_eval.csv` | 500 | 20 | 21 | `037ad89b0c2eabf355eb4c64bae7b2fdd911b710d19767bfc2df5408674d2210` |
+| `manifests/duplicate_sentences.csv` | 1,625 | 229 | n/a (no signer column) | `dc76493af8e44ee1e7139bf348ceb68bcb262749d1837bb1bef3f62a8bbb5689` |
 
 ## Construction and filtering
 
@@ -125,7 +126,7 @@ Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written b
 
 ## Frozen manifests (Week 7)
 
-- Freeze date: 2026-12-07. `manifests/SHA256SUMS` lists the 23 manifests with their SHA-256 (LF-normalised), one line per file, sorted by name. SHA-256 (LF) of `manifests/SHA256SUMS` itself: `90cfd13a97ca3ae90e0cb53e579569b6680890a71ffac31de2a5817be6bbb618` (computed when this section was written).
+- Freeze date: 2026-12-07. `manifests/SHA256SUMS` lists the 24 manifests with their SHA-256 (LF-normalised), one line per file, sorted by name. SHA-256 (LF) of `manifests/SHA256SUMS` itself: `45922fda81ca0c964f48b568f6376d28a58d1096da3e7f1cdc24bbc15d67030e` (computed when this section was written).
 - Verify: `python data/freeze_manifests.py check` (exit 1 on any missing, extra or changed file). `tests/data/test_frozen_manifests.py` runs the same check, so CI enforces it.
 - Rebuild check: `data/make_manifests.py --videos <videos.csv> --out <folder>` rebuilds the nine split manifests into another folder, and `tests/data/test_rebuild.py` compares them with the committed files byte for byte (LF-normalised). It needs `local/videos.csv` and is skipped in CI.
 - Rule: any manifest change needs `python data/freeze_manifests.py write`, a row in `docs/decision_log.md` and a note to P2.
