@@ -93,6 +93,7 @@ Limitations: the clips are whole sentences, so embeddings of a clip mix the neig
 | `manifests/strict_stats_by_article.csv` | 5 | `9c52ed78bc804cb2ee2a1509d7c044ea43503c8d4bcefbd2c77cd778b00fea42` |
 | `manifests/strict_stats_by_signer_article.csv` | 5 | `34015700d706e7f41b0546a81f84e36db9419d3adfac986629b1b6b82034f479` |
 | `manifests/week6_pose_clips.csv` | 756 | `731bcbd73e629ee585c483c325e31ba0a926a75aca4a193f9a858a4c4a1df336` |
+| `manifests/edge_week6_pose_flags.csv` | 756 | `8dcbc79b2f6483d7a42f89965ddf425c13e172f0683573ea4e034ea6eed7cee7` |
 
 Hashes and row counts were computed from the files when this section was written.
 
@@ -102,6 +103,26 @@ Hashes and row counts were computed from the files when this section was written
 - Poses for all 756 clips were extracted on Colab (T4) in chunks of 75. `check_poses.py` passed and was re-run locally on all 756 poses: expected=756 found=756 missing=0 bad=0 extra=0, out-of-range warnings in 396 files with 55 points at score >= 0.3. The pose ID-set hash is `71381e040d808479`. Out-of-range coordinate warnings occurred in 396 files, with 55 points at score >= 0.3.
 - Of the 561 strict clips, 510 have a pose of exactly 256 frames, meaning the original clip was longer than 256 frames and was capped at the Uni-Sign limit (counted locally from `local/poses_week6`; all 561 strict poses were found there).
 - The poses are not in the repository. They are shared with P2 on the supervisor's approval of 5 Dec 2026.
+
+Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written by `data/make_pose_flags.py` from the Colab `clip_stats.csv` files; counts of clips):
+
+| Flag | strict (561) | edge (195) | all (756) |
+|---|---:|---:|---:|
+| `long_clip` | 267 | 43 | 310 |
+| `short` | 12 | 34 | 46 |
+| `no_person_frames` | 6 | 6 | 12 |
+| `multi_person` | 290 | 24 | 314 |
+| `hand_dropout` | 30 | 26 | 56 |
+| `left_dominant` | 90 | 53 | 143 |
+| `nonstandard_fps` | 93 | 51 | 144 |
+| `nonstandard_resolution` | 0 | 0 | 0 |
+
+- The flags are untuned heuristics (thresholds as in `data/make_pose_flags.py`) and have not been checked against labels or human review.
+- `multi_person` fires on 290 of 561 strict clips (51.7%), against 13.7% on eval300. The extractor keeps the largest detected box and does not check that it is the signer.
+- The fps mode (30) was computed from these 756 clips only, not from the 1,300-row stats file used for eval300. fps ranges from 14.97 to 62.5.
+- `left_dominant` is an unvalidated motion proxy (left wrist path length above 1.5 times the right), not a handedness label.
+- Frame cap (poses with exactly 256 frames): strict 510 of 561 (90.9%), edge 134 of 195 (68.7%). Poses for eval300, train_3k and stress were only partly present on the analysis machine, so they are not reported here.
+
 
 ## Known issues and limitations
 

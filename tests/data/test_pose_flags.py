@@ -182,3 +182,41 @@ def test_real_output_regenerates_identically(tmp_path):
     out = tmp_path / "again.csv"
     assert mp.main([str(stats), "--out", str(out)]) == 0
     assert out.read_bytes() == (MAN / "edge_eval300_pose_flags.csv").read_bytes()
+
+
+# ---------------------------------------------------------------- several stats files, ids from the split manifests
+def test_several_stats_files_and_manifest_without_id_columns(tmp_path):
+    _write_stats(tmp_path / "s1.csv", [("a", dict(NORMAL)), ("b", {**NORMAL, "max_persons_detected": 2})])
+    _write_stats(tmp_path / "s2.csv", [("c", {**NORMAL, "n_frames": 100})])
+    for name, rows in (("train", [("a", "7", "P1", "train")]), ("strict", [("b", "8", "P2", "strict")]),
+                       ("test", [("c", "9", "P3", "test")])):
+        with open(tmp_path / f"{name}.csv", "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["clip_id", "article_id", "signer_id", "split"])
+            w.writerows(rows)
+    with open(tmp_path / "wk.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["clip_id", "group"])
+        w.writerows([["c", "edge"], ["a", "strict"], ["b", "strict"]])
+    out = tmp_path / "o.csv"
+    assert mp.main([str(tmp_path / "s1.csv"), str(tmp_path / "s2.csv"), "--manifest", str(tmp_path / "wk.csv"), "--out", str(out)]) == 0
+    with open(out, newline="") as f:
+        rd = csv.DictReader(f)
+        assert rd.fieldnames == EXPECTED_COLUMNS
+        rows = list(rd)
+    assert [(r["clip_id"], r["article_id"], r["signer_id"], r["split"]) for r in rows] == [
+        ("c", "9", "P3", "test"), ("a", "7", "P1", "train"), ("b", "8", "P2", "strict")]   # manifest order
+    assert _true_flags(rows[0]) == ["short"] and _true_flags(rows[2]) == ["multi_person"]
+
+
+def test_clip_in_two_stats_files_or_in_no_split_manifest_stops(tmp_path):
+    _write_stats(tmp_path / "s1.csv", [("a", dict(NORMAL))])
+    _write_stats(tmp_path / "s2.csv", [("a", dict(NORMAL))])
+    _write_manifest(tmp_path / "m.csv", ["a"])
+    with pytest.raises(SystemExit, match="more than once"):
+        mp.main([str(tmp_path / "s1.csv"), str(tmp_path / "s2.csv"), "--manifest", str(tmp_path / "m.csv"), "--out", str(tmp_path / "o.csv")])
+    with open(tmp_path / "wk.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["clip_id", "group"], ["a", "edge"]])
+    with pytest.raises(SystemExit, match="none of the split manifests"):
+        mp.main([str(tmp_path / "s1.csv"), "--manifest", str(tmp_path / "wk.csv"), "--out", str(tmp_path / "o.csv")])
+    assert not (tmp_path / "o.csv").exists()

@@ -3,6 +3,7 @@
 Sources: `manifests/edge_text_flags.csv` (text flags, all 64,025 clips) and
 `manifests/edge_eval300_pose_flags.csv` (pose and video flags, the 300 eval300 clips). The stat distributions are
 the ones printed by `data/make_pose_flags.py`. This report holds counts only: no sentence text and no clip IDs.
+Section 5 adds the Week 6 strict and edge sets, so the report now covers them in addition to eval300.
 
 > **All flags are heuristics, and the thresholds are not validated.** Nothing here has been checked against labels
 > or human review. The pose-flag thresholds were first guessed, then partly adjusted after looking at the distributions
@@ -87,3 +88,23 @@ Most common values in the stats file (1,300 rows: eval300 and train_1k): fps 30 
 - **Path lengths** (`left_dominant`) are measured on the kept, possibly subsampled, frames in normalised coordinates
   and include per-frame keypoint jitter, so they are a rough proxy for movement.
 - **`long_clip` and `short` describe the original clip length** (`n_frames`), not the 256-frame subsample used for pose.
+
+## 5. Week 6 pose flags (strict and edge sets)
+
+This report now covers the strict set (561 clips) and the edge candidates (195 unique clips) in addition to eval300. The flags are in `manifests/edge_week6_pose_flags.csv` (756 rows), computed by `data/make_pose_flags.py` from the `clip_stats.csv` files of the Colab extraction, with the thresholds of section 2 unchanged. Counts of clips:
+
+| Flag | strict (561) | edge (195) | all (756) |
+|---|---:|---:|---:|
+| `long_clip` | 267 | 43 | 310 |
+| `short` | 12 | 34 | 46 |
+| `no_person_frames` | 6 | 6 | 12 |
+| `multi_person` | 290 | 24 | 314 |
+| `hand_dropout` | 30 | 26 | 56 |
+| `left_dominant` | 90 | 53 | 143 |
+| `nonstandard_fps` | 93 | 51 | 144 |
+| `nonstandard_resolution` | 0 | 0 | 0 |
+
+- The flags are untuned heuristics (thresholds as in `data/make_pose_flags.py`) and have not been checked against labels or human review.
+- `multi_person` fires on 290 of 561 strict clips (51.7%), against 13.7% on eval300. The extractor keeps the largest detected box and does not check that it is the signer.
+- The fps mode (30) was computed from these 756 clips only, not from the 1,300-row stats file used for eval300. fps ranges from 14.97 to 62.5.
+- `left_dominant` is an unvalidated motion proxy (left wrist path length above 1.5 times the right), not a handedness label.
