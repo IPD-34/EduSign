@@ -16,6 +16,7 @@ stress_eval.csv columns: clip_id, source_clip_id, degradation, article_id, signe
 manifest. Rows are sorted by source clip_id, then in the degradation order above. Prints counts only.
 
     python data/make_stress_set.py --clips <folder of <clip_id>.mp4> --out <folder>
+    python data/make_stress_set.py --manifest-only [--manifest-out <csv>]      # manifest only; no video is read or written
 """
 import argparse
 import csv
@@ -141,15 +142,19 @@ def build(picked, clips_dir, out_dir):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--manifest", type=Path, default=ROOT / "manifests" / "eval300.csv")
-    ap.add_argument("--clips", type=Path, required=True, help="folder of <clip_id>.mp4")
-    ap.add_argument("--out", type=Path, required=True, help="folder for the degraded mp4 files (keep it outside git)")
+    ap.add_argument("--clips", type=Path, help="folder of <clip_id>.mp4 (required unless --manifest-only)")
+    ap.add_argument("--out", type=Path, help="folder for the degraded mp4 files, keep it outside git (required unless --manifest-only)")
     ap.add_argument("--n", type=int, default=100)
     ap.add_argument("--seed", type=int, default=SEED)
     ap.add_argument("--manifest-out", type=Path, default=ROOT / "manifests" / "stress_eval.csv")
+    ap.add_argument("--manifest-only", action="store_true",
+                    help="write only the stress manifest (--manifest-out): no video is read or written, so --clips and --out are not needed")
     args = ap.parse_args(argv)
+    if not args.manifest_only and (args.clips is None or args.out is None):
+        ap.error("--clips and --out are required unless --manifest-only is given")
 
     picked = pick_rows(read_manifest(args.manifest), args.n, args.seed)
-    written, skipped = build(picked, args.clips, args.out)
+    written, skipped = (0, 0) if args.manifest_only else build(picked, args.clips, args.out)
     rows = stress_rows(picked)
     args.manifest_out.parent.mkdir(parents=True, exist_ok=True)
     tmp = args.manifest_out.with_name(args.manifest_out.name + ".tmp")
@@ -159,7 +164,8 @@ def main(argv=None):
         w.writerows(rows)
     tmp.replace(args.manifest_out)
     print(f"source clips={len(picked)} degradations={len(DEGRADATIONS)} manifest rows={len(rows)}")
-    print(f"videos written={written} skipped (already existed)={skipped}")
+    print("manifest only: no video was read or written" if args.manifest_only
+          else f"videos written={written} skipped (already existed)={skipped}")
     return 0
 
 

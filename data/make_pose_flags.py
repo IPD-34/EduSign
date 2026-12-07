@@ -16,6 +16,11 @@ in manifest order) and writes clip_id, article_id, signer_id, split (from the ma
                         (never fires on this data: all clips are 640x480)
 Prints min / median / 90th percentile / max of every numeric stat over the kept clips, the modes used, and each flag's
 rate. No text of any kind is read or written.
+
+Several stats files may be given (their clips must not overlap), and the manifest may hold only clip_id (plus a group
+column): article_id, signer_id and split are then taken from the split manifests in the manifest's folder. For the Week 6
+sets:
+    python data/make_pose_flags.py local/week6_stats/chunk*_clip_stats.csv --manifest manifests/week6_pose_clips.csv --out manifests/edge_week6_pose_flags.csv
 """
 import argparse
 import csv
@@ -43,26 +48,51 @@ FLAGS = ["long_clip", "short", "no_person_frames", "multi_person", "hand_dropout
 FIELDS = ["clip_id", "article_id", "signer_id", "split"] + FLAGS
 
 
-def read_stats(path):
-    """{clip_id: {stat: float}} for every row of the stats file."""
-    with open(path, newline="", encoding="utf-8") as f:
-        rd = csv.DictReader(f)
-        missing = [c for c in ["clip_id"] + STAT_COLUMNS if c not in (rd.fieldnames or [])]
-        if missing:
-            sys.exit(f"{path}: missing column(s) {missing}; columns found: {rd.fieldnames}")
-        stats = {}
-        for r in rd:
-            if r["clip_id"] in stats:
-                sys.exit(f"{path}: clip {r['clip_id']} appears more than once - not guessing, stopping.")
-            stats[r["clip_id"]] = {c: float(r[c]) for c in STAT_COLUMNS}
+def read_stats(paths):
+    """{clip_id: {stat: float}} for every row of the stats file(s); a clip in two files stops the run."""
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    stats = {}
+    for path in paths:
+        with open(path, newline="", encoding="utf-8") as f:
+            rd = csv.DictReader(f)
+            missing = [c for c in ["clip_id"] + STAT_COLUMNS if c not in (rd.fieldnames or [])]
+            if missing:
+                sys.exit(f"{path}: missing column(s) {missing}; columns found: {rd.fieldnames}")
+            for r in rd:
+                if r["clip_id"] in stats:
+                    sys.exit(f"{path}: clip {r['clip_id']} appears more than once - not guessing, stopping.")
+                stats[r["clip_id"]] = {c: float(r[c]) for c in STAT_COLUMNS}
     return stats
 
 
+def lookup_ids(manifest_dir):
+    """{clip_id: (article_id, signer_id, split)} over the split manifests next to the manifest (train, val, test, strict)."""
+    out = {}
+    for split in ("train", "val", "test", "strict"):
+        p = Path(manifest_dir) / f"{split}.csv"
+        if p.exists():
+            with open(p, newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    out[r["clip_id"]] = (r["article_id"], r["signer_id"], r["split"])
+    return out
+
+
 def read_manifest(path):
+    """[(clip_id, article_id, signer_id, split)]. A manifest that has only clip_id (and optionally group) gets the other
+    three columns from the split manifests in its own folder; a clip found in none of them stops the run."""
     with open(path, newline="", encoding="utf-8") as f:
         rd = csv.DictReader(f)
+        cols = rd.fieldnames or []
         need = ["clip_id", "article_id", "signer_id", "split"]
-        if any(c not in (rd.fieldnames or []) for c in need):
+        if "clip_id" in cols and any(c not in cols for c in need[1:]):
+            ids = [r["clip_id"] for r in rd]
+            known = lookup_ids(Path(path).parent)
+            unknown = [c for c in ids if c not in known]
+            if unknown:
+                sys.exit(f"{path}: {len(unknown)} clip(s) are in none of the split manifests, e.g. {unknown[:3]}")
+            return [(c, *known[c]) for c in ids]
+        if any(c not in cols for c in need):
             sys.exit(f"{path}: needs columns {need}; found {rd.fieldnames}")
         return [(r["clip_id"], r["article_id"], r["signer_id"], r["split"]) for r in rd]
 
@@ -112,12 +142,13 @@ def print_distributions(stats, manifest, mode_fps, mode_res):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("stats", type=Path, help="clip_stats.csv from extract_rtmw.py --stats")
+    ap.add_argument("stats", type=Path, nargs="+", help="clip_stats.csv from extract_rtmw.py --stats (one or more files)")
     ap.add_argument("--manifest", type=Path, default=ROOT / "manifests" / "eval300.csv")
     ap.add_argument("--out", type=Path, default=ROOT / "manifests" / "edge_eval300_pose_flags.csv")
     args = ap.parse_args(argv)
-    if not args.stats.exists():
-        sys.exit(f"{args.stats} not found")
+    for p in args.stats:
+        if not p.exists():
+            sys.exit(f"{p} not found")
 
     stats, manifest = read_stats(args.stats), read_manifest(args.manifest)
     rows, mode_fps, mode_res = build_rows(stats, manifest)

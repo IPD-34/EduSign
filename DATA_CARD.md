@@ -1,6 +1,6 @@
 # EduSign data card
 
-Generated from repository manifests and documentation on 2026-12-04. This card contains no sentence text, references, clips, or pose data.
+Generated from repository manifests and documentation on 2026-12-07. This card contains no sentence text, references, clips, or pose data.
 
 ## Manifest inventory
 
@@ -22,6 +22,7 @@ Counts are data rows excluding the CSV header. Article and signer counts are dis
 | `manifests/edge_eval300_pose_flags.csv` | 300 | 24 | 27 | `81f65be39b53bbc69b730e3f9f18b43c105fb140d3157ca8aff436463b6d03fe` |
 | `manifests/c1_isolated_subset.csv` | 1,000 | n/a (WLASL, no articles) | 51 | `50858b33dae539926b16c6c828412f41f630ab2ccf0f1195ad7db009416344ce` |
 | `manifests/stress_eval.csv` | 500 | 20 | 21 | `037ad89b0c2eabf355eb4c64bae7b2fdd911b710d19767bfc2df5408674d2210` |
+| `manifests/duplicate_sentences.csv` | 1,625 | 229 | n/a (no signer column) | `dc76493af8e44ee1e7139bf348ceb68bcb262749d1837bb1bef3f62a8bbb5689` |
 
 ## Construction and filtering
 
@@ -84,6 +85,86 @@ Selection rules as implemented in the script:
 The term words are not in the repository: the ID-to-term mapping is kept in local-only files and shared directly.
 
 Limitations: the clips are whole sentences, so embeddings of a clip mix the neighbouring signs with the term. The terms have not been reviewed for fingerspelling or for multiple signs by an ASL-fluent reviewer; the script does not assess either.
+
+## Week 6: strict and edge pose sets
+
+| Manifest | Rows | SHA-256 (LF) |
+|---|---:|---|
+| `manifests/strict_stats_by_signer.csv` | 3 | `63201356683e75182170e285de53e4bafef48cc3bb3708f4ffb6257a1561eff7` |
+| `manifests/strict_stats_by_article.csv` | 5 | `9c52ed78bc804cb2ee2a1509d7c044ea43503c8d4bcefbd2c77cd778b00fea42` |
+| `manifests/strict_stats_by_signer_article.csv` | 5 | `34015700d706e7f41b0546a81f84e36db9419d3adfac986629b1b6b82034f479` |
+| `manifests/week6_pose_clips.csv` | 756 | `731bcbd73e629ee585c483c325e31ba0a926a75aca4a193f9a858a4c4a1df336` |
+| `manifests/edge_week6_pose_flags.csv` | 756 | `8dcbc79b2f6483d7a42f89965ddf425c13e172f0683573ea4e034ea6eed7cee7` |
+
+Hashes and row counts were computed from the files when this section was written.
+
+- Strict set: 561 clips, 3 signers, 5 articles, 18,098.7 s in total. P27 has 79% of the clips and 85% of the duration, and P1 has only 25 clips, so per-signer results are noisy.
+- Edge candidates (`manifests/edge_candidates_test.csv`): 200 rows, 195 unique clips, 50 per flag (`has_acronym`, `has_digit`, `long_sentence`, `short_sentence`).
+- `week6_pose_clips.csv` lists the 756 clips (561 strict + 195 edge) for pose extraction.
+- Poses for all 756 clips were extracted on Colab (T4) in chunks of 75. `check_poses.py` passed and was re-run locally on all 756 poses: expected=756 found=756 missing=0 bad=0 extra=0, out-of-range warnings in 396 files with 55 points at score >= 0.3. The pose ID-set hash is `71381e040d808479`.
+- The poses are not in the repository. They are shared with P2 on the supervisor's approval of 5 Dec 2026.
+
+Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written by `data/make_pose_flags.py` from the Colab `clip_stats.csv` files; counts of clips):
+
+| Flag | strict (561) | edge (195) | all (756) |
+|---|---:|---:|---:|
+| `long_clip` | 267 | 43 | 310 |
+| `short` | 12 | 34 | 46 |
+| `no_person_frames` | 6 | 6 | 12 |
+| `multi_person` | 290 | 24 | 314 |
+| `hand_dropout` | 30 | 26 | 56 |
+| `left_dominant` | 90 | 53 | 143 |
+| `nonstandard_fps` | 93 | 51 | 144 |
+| `nonstandard_resolution` | 0 | 0 | 0 |
+
+- The flags are untuned heuristics (thresholds as in `data/make_pose_flags.py`) and have not been checked against labels or human review.
+- `multi_person` fires on 290 of 561 strict clips (51.7%), against 13.7% on eval300. The extractor keeps the largest detected box and does not check that it is the signer.
+- The fps mode (30) was computed from these 756 clips only, not from the 1,300-row stats file used for eval300. fps ranges from 14.97 to 62.5.
+- `left_dominant` is an unvalidated motion proxy (left wrist path length above 1.5 times the right), not a handedness label.
+- Frame cap (poses with exactly 256 frames, meaning the original clip was longer than 256 frames and was capped at the Uni-Sign limit; counted locally from `local/poses_week6`, where all 561 strict and 195 edge poses were found): strict 510 of 561 (90.9%), edge 134 of 195 (68.7%). Poses for eval300, train_3k and stress were only partly present on the analysis machine, so they are not reported here.
+
+
+## Frozen manifests (Week 7)
+
+- Freeze date: 2026-12-07. `manifests/SHA256SUMS` lists the 24 manifests with their SHA-256 (LF-normalised), one line per file, sorted by name. SHA-256 (LF) of `manifests/SHA256SUMS` itself: `45922fda81ca0c964f48b568f6376d28a58d1096da3e7f1cdc24bbc15d67030e` (computed when this section was written).
+- Verify: `python data/freeze_manifests.py check` (exit 1 on any missing, extra or changed file). `tests/data/test_frozen_manifests.py` runs the same check, so CI enforces it.
+- Rebuild check: `data/make_manifests.py --videos <videos.csv> --out <folder>` rebuilds the nine split manifests into another folder, and `tests/data/test_rebuild.py` compares them with the committed files byte for byte (LF-normalised). It needs `local/videos.csv` and is skipped in CI.
+- Rule: any manifest change needs `python data/freeze_manifests.py write`, a row in `docs/decision_log.md` and a note to P2.
+
+## Reproduce (Week 8)
+
+One command rebuilds every frozen manifest into a temp folder (nothing in `manifests/` is written), in dependency order, and compares each file's LF-normalised SHA-256 with `manifests/SHA256SUMS`:
+
+```
+uv run --project env_pose python data/rebuild_all.py
+```
+
+Optional inputs: `--wlasl-root <WLASL folder>`, `--term-lists <folder with c1_terms_test.txt and c1_terms_dev.txt>` (default `local`), `--stats local/clip_stats.csv local/week6_stats`, `--videos` (default `local/videos.csv`). Each file prints `OK`, `MISMATCH`, `SKIPPED (needs <input>)` or `FAILED`; exit code 1 on any `MISMATCH` or `FAILED`, 0 otherwise (a `SKIPPED` optional input is not an error). Only IDs, names and counts are printed.
+
+| Files | Step | Needs |
+|---|---|---|
+| train, val, test, strict, eval300, train_500, train_1k, train_2k, train_3k (9) | make_manifests | `local/videos.csv` only |
+| edge_text_flags, edge_candidates_test (2) | make_edge_flags | `local/videos.csv` only |
+| strict_stats_by_signer, strict_stats_by_article, strict_stats_by_signer_article (3) | make_strict_stats | `local/videos.csv` only |
+| duplicate_sentences (1) | find_duplicate_sentences | `local/videos.csv` only |
+| week6_pose_clips (1) | make_week6_pose_clips | `local/videos.csv` only (rebuilt strict and edge candidates) |
+| stress_eval (1) | make_stress_set `--manifest-only` | `local/videos.csv` only (rebuilt eval300; no clips needed) |
+| c1_terms_test, c1_term_stats_test (2) | make_c1_terms | `local/c1_terms_test.txt` |
+| c1_terms_dev, c1_term_stats_dev (2) | make_c1_terms | `local/c1_terms_test.txt` and `local/c1_terms_dev.txt` |
+| edge_eval300_pose_flags (1) | make_pose_flags | `--stats local/clip_stats.csv` |
+| edge_week6_pose_flags (1) | make_pose_flags | `--stats local/week6_stats` (chunk CSVs) |
+| c1_isolated_subset (1) | make_c1_subset | `--wlasl-root` (WLASL_v0.3.json and videos) |
+
+SHA-256 (LF) of the local-only term lists (the words are never in the repo):
+- `local/c1_terms_test.txt`: `7af3db5ea1a9876becb9605043d953968598cb04d902339fe309ca0f0f7d11b6`
+- `local/c1_terms_dev.txt`: `ad0a61a6b87574b505591d4e69fafb1b2dce1ee7d0cb7c5e5c3b51113e3af910`
+
+Fresh machine:
+1. Clone the repo.
+2. `uv sync --project env_pose`
+3. Place the dataset's `videos.csv` at `local/videos.csv` (git-ignored).
+4. Run the command above.
+5. Expect 17 `OK` and 7 `SKIPPED` with `videos.csv` alone: 16 files need only `videos.csv`, plus `stress_eval.csv`, which rebuilds from the rebuilt eval300 manifest. The 7 skipped are the two C1 term sets (4 files), the two pose-flag files, and `c1_isolated_subset`. With the term lists, stats and WLASL folder supplied, expect 24 `OK`.
 
 ## Known issues and limitations
 

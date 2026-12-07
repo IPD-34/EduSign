@@ -27,6 +27,7 @@ Both subcommands print counts only.
 
     python data/make_c1_terms.py candidates --set test
     python data/make_c1_terms.py build --set test --terms local/c1_terms_test.txt
+Option --out-manifests <folder> writes the two manifests there instead of into --manifests (inputs are still read from --manifests).
 """
 import argparse
 import csv
@@ -195,8 +196,9 @@ def cmd_build(args):
         manifest_rows += [(c, s, a, tid, "test") for c, s, a in ev] + [(c, s, a, tid, "confirmation") for c, s, a in conf]
         stats.append((tid, len(ev), len({r[1] for r in ev}), len({r[2] for r in ev}), len(conf)))
         ids.append((tid, term))
-    atomic_csv(args.manifests / f"c1_terms_{args.set}.csv", MAN_FIELDS, manifest_rows)
-    atomic_csv(args.manifests / f"c1_term_stats_{args.set}.csv", STAT_FIELDS, stats)
+    out_dir = args.out_manifests or args.manifests
+    atomic_csv(out_dir / f"c1_terms_{args.set}.csv", MAN_FIELDS, manifest_rows)
+    atomic_csv(out_dir / f"c1_term_stats_{args.set}.csv", STAT_FIELDS, stats)
     atomic_csv(args.local / f"c1_terms_{args.set}_ids.csv", ["term_id", "term"], ids)
     n_test = sum(r[4] == "test" for r in manifest_rows)
     print(f"set={args.set} terms={len(terms)} test clips={n_test} confirmation clips={len(manifest_rows) - n_test}")
@@ -210,6 +212,8 @@ def main(argv=None):
     ap.add_argument("--videos", type=Path, default=ROOT / "local" / "videos.csv")
     ap.add_argument("--manifests", type=Path, default=ROOT / "manifests")
     ap.add_argument("--local", type=Path, default=ROOT / "local", help="folder for the local-only files")
+    ap.add_argument("--out-manifests", type=Path, default=None,
+                    help="folder for the two manifests the build writes (default: --manifests, which is also where the inputs are read)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("candidates")
     c.add_argument("--set", choices=sorted(EVAL_SPLIT), required=True)
