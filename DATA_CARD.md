@@ -123,6 +123,13 @@ Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written b
 - Frame cap (poses with exactly 256 frames, meaning the original clip was longer than 256 frames and was capped at the Uni-Sign limit; counted locally from `local/poses_week6`, where all 561 strict and 195 edge poses were found): strict 510 of 561 (90.9%), edge 134 of 195 (68.7%). Poses for eval300, train_3k and stress were only partly present on the analysis machine, so they are not reported here.
 
 
+## Frozen manifests (Week 7)
+
+- Freeze date: 2026-12-07. `manifests/SHA256SUMS` lists the 23 manifests with their SHA-256 (LF-normalised), one line per file, sorted by name. SHA-256 (LF) of `manifests/SHA256SUMS` itself: `90cfd13a97ca3ae90e0cb53e579569b6680890a71ffac31de2a5817be6bbb618` (computed when this section was written).
+- Verify: `python data/freeze_manifests.py check` (exit 1 on any missing, extra or changed file). `tests/data/test_frozen_manifests.py` runs the same check, so CI enforces it.
+- Rebuild check: `data/make_manifests.py --videos <videos.csv> --out <folder>` rebuilds the nine split manifests into another folder, and `tests/data/test_rebuild.py` compares them with the committed files byte for byte (LF-normalised). It needs `local/videos.csv` and is skipped in CI.
+- Rule: any manifest change needs `python data/freeze_manifests.py write`, a row in `docs/decision_log.md` and a note to P2.
+
 ## Known issues and limitations
 
 - The Kaggle speed and 1k extraction numbers are reported documentation values, not current-machine reruns; the two-GPU speed-up is explicitly approximate.
