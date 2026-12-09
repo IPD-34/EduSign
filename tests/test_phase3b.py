@@ -202,7 +202,7 @@ def test_zero_shot_config_and_strict_counts_warning():
     strict = kr.load_config(kr.REPO / "experiments/kaggle_strict_zero_shot.yaml", expand=False)
     assert strict["run"]["small_group_n"] == 30
     rows = reporting.read_manifest(kr.REPO / "manifests/strict.csv", train_manifest=kr.REPO / "manifests/train.csv")
-    assert len(rows) == 468
+    assert len(rows) == 561
     assert sum(r["signer_id"] == "P1" for r in rows) == 25
     # Synthetic tokens in memory, not actual evaluation/reference data.
     fixture = [{"signer_id":"P1", "article_id":"x"} for _ in range(25)]

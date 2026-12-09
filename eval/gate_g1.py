@@ -58,6 +58,20 @@ def load_metadata(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def prediction_from_summary(meta):
+    """Use the producer's session directory and label, never its notebook profile."""
+    cfg = meta.get("provenance", {}).get("config", {})
+    directory = cfg.get("predictions_dir")
+    label = meta.get("label")
+    if not directory or not label:
+        raise ValueError("UNKNOWN prediction location: summary needs predictions_dir and label")
+    if Path(label).name != label or '/' in label or '\\' in label:
+        raise ValueError("invalid prediction label in summary")
+    if cfg.get("label", label) != label:
+        raise ValueError("summary label differs from producer config")
+    return str(Path(directory) / f"{label}_real.csv")
+
+
 def validate_metadata(meta, rows, *, fine_tuned):
     # Current summary uses provenance; older compute_metrics records decoding at
     # top level. Recognize both rather than declaring existing settings unknown.
@@ -184,16 +198,19 @@ def main(argv=None):
             raise ValueError("UNKNOWN/unresolved G1 input environment variable")
         parser.set_defaults(**cfg)
     args = parser.parse_args(argv)
-    if any(not getattr(args, name) for name in needed):
+    if any(not getattr(args, name) for name in needed if name != "finetuned_predictions"):
         parser.error("required inputs missing; supply " + ", ".join(needed))
     limits = thresholds(args.min_bleu_delta, args.min_chrf_delta, args.alpha)
     rows = reporting.read_manifest(args.manifest, train_manifest=args.train_manifest)
     train_rows = splits.read_rows(args.train_manifest)
     # Missing control input fails before scoring; reuse the existing gate helper.
     control_report = load_controls(args.controls_metrics, rows)
+    fine_meta = load_metadata(args.finetuned_metadata)
+    if not args.finetuned_predictions:
+        args.finetuned_predictions = prediction_from_summary(fine_meta)
     result = build_report(rows, train_rows, read_references(args.references),
                           read_real_predictions(args.baseline_predictions), read_real_predictions(args.finetuned_predictions),
-                          load_metadata(args.baseline_metadata), load_metadata(args.finetuned_metadata), control_report,
+                          load_metadata(args.baseline_metadata), fine_meta, control_report,
                           seed=args.seed, label=args.label, limits=limits,
                           provisional="PROVISIONAL" in Path(args.manifest).name, strict=args.strict)
     path = Path(args.out)

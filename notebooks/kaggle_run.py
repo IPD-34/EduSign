@@ -21,6 +21,13 @@ from core.session import Session, SessionStop, atomic_json, safe_layout, saved_p
 from core.extraction_process import extract as extract_subprocess, subprocess_environment
 
 
+def extraction_gpu_count(cfg):
+    count = cfg.get("extraction_gpus", 1)
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+        raise ValueError("extraction_gpus must be an integer >= 1")
+    return count
+
+
 def reference_temp_dir(cfg, cache):
     temp = Path(cfg["reference_temp_dir"]).resolve()
     if temp == cache or not within(temp, cache):
@@ -72,7 +79,9 @@ def load_config(path, expand=True):
                 raise ValueError("unresolved config environment variable")
             return result
         return value
-    return walk(cfg)
+    cfg = walk(cfg)
+    extraction_gpu_count(cfg)
+    return cfg
 
 
 def file_hash(path):
@@ -123,6 +132,7 @@ class Cache:
 
 class RealBackend:
     def __init__(self, cfg):
+        extraction_gpu_count(cfg)
         self.cfg = cfg
         self.cache_root, self.output = safe_layout(cfg["working_root"], cfg["cache_root"],
                                                    cfg["output_root"], cfg["kaggle_input_root"])
@@ -273,22 +283,115 @@ class RealBackend:
                 raise RuntimeError("clip fetch incomplete")
             self.cache.finish("video", cid)
 
+    def _extract_shards(self, ids, manifest, session, count):
+        """Run all children before waiting; reuse the existing validator afterwards."""
+        children, timings, budgets = [], [], []
+        env = self.environment()
+        try:
+            for i in range(count):
+                timing = self.cache_root / f"extraction_timing_{i}.json"
+                if timing.exists():
+                    timing.unlink()
+                timings.append(timing)
+                remaining = session.deadline - session.clock()
+                if remaining <= 0:
+                    raise ValueError("no extraction time budget remaining")
+                budgets.append(remaining)
+                command = [str(self.cfg["extractor_python"]), str(REPO / "data" / "extract_rtmw.py"),
+                           "--manifest", str(manifest), "--clips", str(self.cache_root / "video"),
+                           "--out", str(self.cache_root / "pose"), "--device", "cuda",
+                           "--det-model", self.inputs["det_model"], "--pose-model", self.inputs["pose_model"],
+                           "--timing-json", str(timing), "--time-budget-seconds", str(remaining),
+                           "--shard", f"{i}/{count}"]
+                child_env = dict(env, CUDA_VISIBLE_DEVICES=str(i))
+                children.append(subprocess.Popen(command, env=child_env,
+                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+            pending = set(range(count))
+            while pending:
+                for i in list(pending):
+                    status = children[i].poll()
+                    if status is None:
+                        continue
+                    if status:
+                        raise RuntimeError(f"RTMW shard {i}/{count} failed (exit {status}); CUDA/extraction output suppressed")
+                    pending.remove(i)
+                if pending:
+                    time.sleep(0.05)
+            results = []
+            for i, timing in enumerate(timings):
+                assigned = sorted(ids)[i::count]
+                # P1 returns before model setup/timing when its shard is empty.
+                if not assigned and not timing.is_file():
+                    results.append({"clips": [], "stopped": False})
+                    continue
+                if not timing.is_file():
+                    raise RuntimeError(f"RTMW shard {i}/{count} omitted completion/CUDA attestation")
+                payload = json.loads(timing.read_text())
+                expected = self.manifest(assigned, f"extract_shard_{i}_ids.csv")
+                def completed_child(command, **kwargs):
+                    if command[1:2] == ["-c"]:
+                        return subprocess.run(command, **kwargs)
+                    # No second extraction: replay the completed child's metadata
+                    # through core.extraction_process.extract's unchanged guards.
+                    atomic_json(command[command.index("--timing-json") + 1], payload)
+                    return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+                results.append(extract_subprocess(
+                    self.cfg["extractor_python"], REPO, expected,
+                    self.cache_root / "video", self.cache_root / "pose",
+                    self.inputs["det_model"], self.inputs["pose_model"],
+                    self.cache_root / f"extraction_verified_{i}.json", budgets[i],
+                    runner=completed_child))
+            return results
+        finally:
+            for child in children:
+                if child.poll() is None:
+                    child.terminate()
+            for child in children:
+                child.wait()
+
     def extract_many(self, ids, session):
-        manifest = self.manifest(ids, "extract_ids.csv")
-        for cid in ids:
-            path = self.cache.path("pose", cid)
-            if path.exists() and not self.cache.complete("pose", cid):
-                path.unlink()
-        result = extract_subprocess(self.cfg["extractor_python"], REPO, manifest,
-                                    self.cache_root / "video", self.cache_root / "pose",
-                                    self.inputs["det_model"], self.inputs["pose_model"],
-                                    self.cache_root / "extraction_timing.json", session.deadline - session.clock())
-        for row in result["clips"]:
-            self.cache.finish("pose", row["clip_id"])
-            session.events.append({"kind": "extraction", "clip_id": row["clip_id"],
-                                   "seconds": row["seconds"], "complete": True})
-        if result.get("stopped"):
-            raise SessionStop("extraction stopped at session reserve")
+        count = extraction_gpu_count(self.cfg)
+        started = session.clock()
+        self.cache_root.mkdir(parents=True, exist_ok=True)
+        lock = self.cache_root / "extraction.lock"
+        try:
+            with lock.open("x"):
+                pass
+        except FileExistsError:
+            raise RuntimeError("extraction lock exists; refusing concurrent extraction in this cache") from None
+        complete = False
+        try:
+            manifest = self.manifest(ids, "extract_ids.csv")
+            for cid in ids:
+                path = self.cache.path("pose", cid)
+                if path.exists() and not self.cache.complete("pose", cid):
+                    path.unlink()
+            if count == 1:
+                results = [extract_subprocess(self.cfg["extractor_python"], REPO, manifest,
+                            self.cache_root / "video", self.cache_root / "pose",
+                            self.inputs["det_model"], self.inputs["pose_model"],
+                            self.cache_root / "extraction_timing.json", session.deadline - session.clock())]
+            else:
+                results = self._extract_shards(ids, manifest, session, count)
+            for result in results:
+                for row in result["clips"]:
+                    self.cache.finish("pose", row["clip_id"])
+                    if count == 1:
+                        session.events.append({"kind": "extraction", "clip_id": row["clip_id"],
+                                               "seconds": row["seconds"], "complete": True})
+            if any(result.get("stopped") for result in results):
+                raise SessionStop("extraction stopped at session reserve")
+            if any(not self.cache.complete("pose", cid) for cid in ids):
+                raise RuntimeError("extraction cache incomplete after subprocess success")
+            complete = True
+        finally:
+            try:
+                processes = [{"process": i, "n_clips": sum(
+                    self.cache.complete("pose", cid) for cid in sorted(ids)[i::count])} for i in range(count)]
+                session.events.append({"kind": "extraction_batch", "seconds": session.clock() - started,
+                                       "extraction_gpus": count, "complete": complete, "processes": processes})
+            finally:
+                lock.unlink()
 
     def run(self, session):
         if self.cfg["mode"] == "train":

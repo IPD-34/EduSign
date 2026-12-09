@@ -48,7 +48,7 @@ def preflight_fixture(tmp_path, monkeypatch):
                              'core.infer','train.train_lora','notebooks.kaggle_run','run_batch_unisign')},
                     tokenizer_length=expected['tokenizer_size'], guard_returns_none=True,
                     prepare={'status':'PASS','n_clips':2})
-    extraction = dict(python=expected['extraction_python'], versions=expected['extraction'],
+    extraction = dict(python=expected['extraction_python'], versions=expected['extraction'], gpu_count=1,
                       providers=['CUDAExecutionProvider','CPUExecutionProvider'])
     calls = []
     def runner(command, **kwargs):

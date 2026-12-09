@@ -5,7 +5,6 @@ from importlib import metadata
 import math
 from pathlib import Path
 import random
-import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -14,6 +13,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from core import adapters, runtime, splits
+from core.augmentation import augment_raw, validate_augmentation
 from core.session import SessionStop, atomic_state, atomic_json
 from eval import metrics
 from eval.run_eval import make_pose_loader, read_references
@@ -67,6 +67,7 @@ def validate_preparation_config(cfg):
     for key, value in (("max_frames", 256), ("num_beams", 4), ("max_new_tokens", 100), ("dtype", "fp32")):
         if cfg.get(key, value) != value:
             raise ValueError(f"{key} is fixed at {value}")
+    validate_augmentation(cfg.get("augment"))
     return cfg
 
 
@@ -101,16 +102,21 @@ def manifest_sets(cfg):
 
 class PoseDataset(Dataset):
     """CSV IDs/text + configured pickle folder -> actual S2T_Dataset_online loader."""
-    def __init__(self, rows, references, pose_dir, loader):
+    def __init__(self, rows, references, pose_dir, loader, *, train=False, augment=None, seed=0):
         self.rows, self.references, self.loader = rows, references, loader
         self.load_pose = make_pose_loader(pose_dir)
+        self.augment = validate_augmentation(augment) if train else {}
+        self.seed = seed
 
     def __len__(self):
         return len(self.rows)
 
     def __getitem__(self, i):
         cid = self.rows[i]["clip_id"]
-        return runtime.pose_sample(self.loader, self.load_pose(cid), self.references[cid], cid)
+        pose = self.load_pose(cid)
+        if self.augment.get("enabled", False):
+            pose = augment_raw(pose, self.augment, self.seed, cid)
+        return runtime.pose_sample(self.loader, pose, self.references[cid], cid)
 
 
 def train_epoch(model, batches, optimizer, accumulation, device, session=None, progress=None):
@@ -167,9 +173,18 @@ def restore_rng(state):
 
 
 def git_hash():
-    result = subprocess.run(["git", "log", "-1", "--format=%H"], capture_output=True, text=True,
-                            cwd=Path(__file__).resolve().parents[1])
-    return result.stdout.strip() if result.returncode == 0 else "UNKNOWN"
+    from core.provenance import git_hash as read_hash
+    return read_hash()
+
+
+def initialize_adapter(model, cfg):
+    """Warm start weights only, before fresh AdamW; resume takes precedence.
+
+    The current trainer has constant configured learning rates (no scheduler
+    state). Initialization restores neither optimizer, epoch nor early stopping.
+    """
+    if cfg.get("init_adapter") and not cfg.get("resume"):
+        adapters.load_adapter_state(model, torch.load(cfg["init_adapter"], map_location="cpu", weights_only=False), cfg["stage"])
 
 
 def restore_training_state(model, optimizer, stopper, state, cfg):
@@ -200,8 +215,7 @@ def main(config_path, session=None):
     runtime.seed_all(cfg["seed"])
     model, loader = runtime.load_base(cfg, device)
     adapters.configure_adapters(model, cfg["stage"])
-    if cfg.get("init_adapter") and not cfg.get("resume"):
-        adapters.load_adapter_state(model, torch.load(cfg["init_adapter"], map_location="cpu", weights_only=False), cfg["stage"])
+    initialize_adapter(model, cfg)
     optimizer = torch.optim.AdamW(adapters.parameter_groups(model, cfg["lr_lora"], cfg["lr_projection"], cfg.get("lr_stgcn")))
     stopper = EarlyStopping(cfg["patience"], cfg.get("min_delta", 0.0))
     history, start_epoch, best_state = [], 0, None
@@ -229,7 +243,8 @@ def main(config_path, session=None):
             break
         ordered = train_rows[:]
         random.Random(cfg["seed"] + epoch).shuffle(ordered)
-        train_data = PoseDataset(ordered, refs, cfg["pose_dir"], loader)
+        train_data = PoseDataset(ordered, refs, cfg["pose_dir"], loader, train=True,
+                                 augment=cfg.get("augment"), seed=cfg["seed"] + epoch)
         val_data = PoseDataset(val_rows, refs, cfg["pose_dir"], loader)
         # Dedicated iterator RNG prevents mid-epoch resume from consuming the
         # model/dropout RNG again while replaying skipped deterministic batches.

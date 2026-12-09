@@ -34,7 +34,6 @@ line 58, which would not match an fp32 model).
 import csv
 import json
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -67,14 +66,19 @@ def validate_config(cfg):
     if isinstance(cfg["seed"], bool) or not isinstance(cfg["seed"], int):
         raise ValueError("seed must be an int")
     subsample.validate_max_frames(cfg["max_frames"])
+    for key, value in (('num_beams', 4), ('max_new_tokens', 100), ('batch_size', 1)):
+        if cfg.get(key, value) != value:
+            raise ValueError(f'{key} is fixed at {value}')
     return cfg
 
 
-def load_config(path):
+def load_config(path, overrides=None):
     import yaml  # PyYAML, listed in requirements.txt
 
     with open(path, encoding="utf-8") as fh:
         cfg = yaml.safe_load(fh)
+    if overrides:
+        cfg.update(overrides)
     if isinstance(cfg, dict):
         for key, value in cfg.items():
             if isinstance(value, str):
@@ -123,7 +127,7 @@ def make_pose_loader(pose_dir):
 
 
 # ---------------------------------------------------------------- core loop
-def run_clips(clip_ids, load_pose, control, max_frames, seed, translate_fn, session=None):
+def run_clips(clip_ids, load_pose, control, max_frames, seed, translate_fn, session=None, progress=None):
     """Return the hypotheses for clip_ids, in order.
 
     translate_fn(pose_dict) -> str. torch-free, so it can be tested with a fake.
@@ -136,28 +140,30 @@ def run_clips(clip_ids, load_pose, control, max_frames, seed, translate_fn, sess
     for cid in clip_ids:
         if session is not None:
             session.check()
+        cached = progress.get(control, cid) if progress is not None else None
+        if cached is not None:
+            hyps.append(cached['hypothesis'])
+            continue
         if control == "real":
             pose = load_pose(cid)
         elif control == "zeroed":
             pose = controls.zeroed_pose(load_pose(cid))
         else:
             pose = load_pose(mapping[cid])
+        observed = len(pose['scores'])
+        source_frames = int(pose['n_frames']) if pose.get('n_frames') is not None else None
         pose = subsample.subsample_pose(pose, max_frames)
-        hyps.append(translate_fn(pose))
+        hypothesis = translate_fn(pose)
+        if progress is not None:
+            progress.put(control, cid, hypothesis, source_frames, observed)
+        hyps.append(hypothesis)
     return hyps
 
 
 # ---------------------------------------------------------------- outputs
 def git_info():
-    def run(*a):
-        return subprocess.run(["git", "-C", str(REPO), *a], capture_output=True, text=True)
-
-    h = run("rev-parse", "HEAD")
-    st = run("status", "--porcelain")
-    return {
-        "git_hash": h.stdout.strip() if h.returncode == 0 else "unavailable (no commits)",
-        "git_dirty": bool(st.stdout.strip()) if st.returncode == 0 else None,
-    }
+    from core.provenance import git_hash
+    return {"git_hash": git_hash(REPO), "git_dirty": None}
 
 
 def compute_metrics(hyps, refs, cfg, device, versions):
@@ -180,6 +186,8 @@ def _tag(cfg):
 
 
 def write_predictions(out_dir, clip_ids, hyps, cfg):
+    from eval.local_progress import outside_repo
+    outside_repo(out_dir)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     pred = out / f"pred_{_tag(cfg)}.csv"
@@ -197,6 +205,9 @@ def validate_predictions_dir(cfg):
         return None
     from core.session import within
     path, work = Path(cfg["predictions_dir"]).resolve(), Path(cfg["working_root"]).resolve()
+    if cfg.get('local_run'):
+        from eval.local_progress import outside_repo
+        return outside_repo(path)
     if path == work or not within(path, work):
         raise ValueError("predictions_dir must be strictly under working_root")
     roots = [cfg.get("output_root", cfg.get("out_dir")), cfg["kaggle_input_root"],
@@ -352,6 +363,8 @@ def evaluate_run(clip_ids, refs, cfg, load_pose, translate_fn, device, versions,
 def main(config_path, session=None, json_only=False):
     cfg = validate_config(dict(config_path)) if isinstance(config_path, dict) else load_config(config_path)
     validate_predictions_dir(cfg)
+    if cfg.get('resume') and not cfg.get('progress_path'):
+        raise ValueError('--resume requires a configured external progress_path')
     # resolve inputs before the model build changes the working directory
     if not cfg.get("train_manifest"):
         raise ValueError("train_manifest is required for the clip/article leakage guard")
@@ -359,14 +372,59 @@ def main(config_path, session=None, json_only=False):
         cfg[k] = os.path.abspath(cfg[k])
     if cfg.get("adapter_path"):
         cfg["adapter_path"] = os.path.abspath(cfg["adapter_path"])
+    for key in ('exclude_clips', 'manifest_hashes', 'manifest_metadata', 'progress_path', 'predictions_dir', 'one_shot_lock', 'decision_log'):
+        if cfg.get(key):
+            cfg[key] = os.path.abspath(cfg[key])
+    from eval.frozen import verify_eval
+    verify_eval(cfg)  # before pose/model loading, including strict and edge runs
+    if cfg.get('local_run'):
+        from eval.local_progress import outside_repo
+        outside_repo(cfg['pose_dir'])
+        outside_repo(cfg['references'])
+    inventory = None
+    if cfg.get('manifest_metadata') or cfg.get('group') == 'strict':
+        from eval.week6_preflight import preflight
+        inventory = preflight(cfg)  # before model construction AND one-shot lock
+    if cfg.get('dry_run'):
+        from eval.week6_preflight import dry_run
+        result = dry_run(cfg, inventory)
+        print(json.dumps(result))
+        return result
     track_gpu = cuda_available()
     t_start = start_tracking(track_gpu)  # clock and peak counter start before the model build
-    rows = reporting.read_manifest(cfg["manifest"], cfg.get("limit"), cfg["train_manifest"])
+    read_options = {'group': cfg['group']} if cfg.get('group') else {}
+    if cfg.get('manifest_metadata'):
+        read_options['metadata_path'] = cfg['manifest_metadata']
+    rows = reporting.read_manifest(cfg["manifest"], cfg.get("limit"), cfg["train_manifest"], **read_options)
+    if cfg.get('group') in ('strict', 'edge'):
+        expected_size = 561 if cfg['group'] == 'strict' else 195
+        if len(rows) != expected_size or cfg['seed'] != 42:
+            raise ValueError('frozen group clip count or seed differs from the strict/edge protocol')
+    if any(row.get('split') == 'strict' or row.get('group') in ('strict', 'edge') for row in rows):
+        verify_eval(dict(cfg, group=cfg.get('group') or 'strict'))
     clip_ids = [row["clip_id"] for row in rows]
-    refs_all = read_references(cfg["references"])
+    refs_all = inventory['references'] if inventory else read_references(cfg["references"])
     missing = [c for c in clip_ids if c not in refs_all]
     if missing:
         raise ValueError(f"{len(missing)} manifest clips have no reference, e.g. {missing[:3]}")
+    strict_run = cfg.get('group') == 'strict' or any(row['split'] == 'strict' for row in rows)
+    if strict_run:
+        import hashlib
+        from eval.frozen import file_hash
+        from eval.local_progress import claim_lock
+        if not cfg.get('one_shot_lock'):
+            raise ValueError('strict evaluation requires an external one_shot_lock')
+        signature = {k: v for k, v in cfg.items() if k not in ('resume', 'force', 'force_reason', 'dry_run')}
+        signature['input_hashes'] = {k: file_hash(cfg[k]) for k in ('manifest', 'references', 'checkpoint')}
+        config_hash = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
+        adapter_hash = inventory['artifacts']['adapter_sha256'] if inventory else file_hash(cfg['adapter_path']) if cfg.get('adapter_path') else None
+        checks = ({key: inventory[key] for key in ('hash_entries', 'pose_count', 'reference_count')}
+                  if inventory else None)
+        if checks is not None:
+            checks.update(base_checkpoint_exists=True, adapter_applied=bool(cfg.get('adapter_path')))
+        lock_options = {'adapter_size': inventory['artifacts']['adapter_size'], 'preflight': checks} if inventory else {}
+        claim_lock(cfg['one_shot_lock'], config_hash, adapter_hash, resume=cfg.get('resume', False),
+                   force=cfg.get('force', False), reason=cfg.get('force_reason'), decision_log=cfg.get('decision_log'), **lock_options)
     load_pose = make_pose_loader(cfg["pose_dir"])
     if session is not None:
         session.check()
@@ -389,6 +447,9 @@ def main(config_path, session=None, json_only=False):
     print("metrics and breakdowns:", output)
     if not json_only:
         print("markdown:", output.with_suffix(".md"))
+    if strict_run:
+        from eval.local_progress import finish_lock
+        finish_lock(cfg['one_shot_lock'])
     return result
 
 
@@ -403,14 +464,26 @@ def evaluate_manifest(rows, refs, cfg, load_pose, translate_fn, device, versions
     ids = [r["clip_id"] for r in rows]
     selected = CONTROLS if cfg["control"] == "all" else (cfg["control"],)
     systems, resources = {}, {}
+    progress = None
+    if cfg.get('progress_path'):
+        import hashlib
+        from eval.frozen import file_hash
+        from eval.local_progress import Progress
+        identity_cfg = {k: v for k, v in cfg.items() if k not in ('resume', 'progress_path', 'force', 'force_reason', 'dry_run')}
+        inputs = {key: file_hash(cfg[key]) for key in ('manifest', 'references', 'checkpoint', 'adapter_path') if cfg.get(key)}
+        inputs['poses'] = {cid: file_hash(Path(cfg['pose_dir']) / (cid + '.pkl')) for cid in ids}
+        identity = hashlib.sha256(json.dumps({'config': identity_cfg, 'inputs': inputs}, sort_keys=True).encode()).hexdigest()
+        progress = Progress(cfg['progress_path'], identity, cfg.get('resume', False), cfg.get('force', False))
     for control in selected:
         t0 = start_tracking(track_gpu)
-        hyps = run_clips(ids, load_pose, control, cfg["max_frames"], cfg["seed"], translate_fn, session)
+        options = {'progress': progress} if progress is not None else {}
+        hyps = run_clips(ids, load_pose, control, cfg["max_frames"], cfg["seed"], translate_fn, session, **options)
         resources[control] = resource_fields(t0, track_gpu)
         systems[control] = dict(zip(ids, hyps))
     if session is not None:
         session.check()
-    result = reporting.summarize(rows, refs, systems, cfg["seed"],
+    from eval.views import summarize
+    result = summarize(rows, refs, systems, cfg["seed"], exclude_clips=cfg.get('exclude_clips'),
                                  label=cfg.get("label", "zero-shot"),
                                  small_group_n=cfg.get("small_group_n", 10),
                                  provenance={"config": dict(cfg), "device": device, **versions, **git_info(),
@@ -426,14 +499,31 @@ def cli(argv=None):
     import argparse
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] != "score":
-        if len(argv) != 1:
-            raise ValueError("usage: python eval/run_eval.py CONFIG.yaml")
-        return main(argv[0])
+        parser = argparse.ArgumentParser(description='Evaluate one YAML with optional local path overrides')
+        parser.add_argument('config', nargs='?')
+        parser.add_argument('--config', dest='config_flag')
+        for name in ('manifest', 'pose_dir', 'references', 'exclude_clips'):
+            aliases = list(dict.fromkeys(('--' + name, '--' + name.replace('_', '-'))))
+            parser.add_argument(*aliases, dest=name)
+        parser.add_argument('--group', choices=['strict', 'edge'])
+        parser.add_argument('--resume', action='store_true', default=None)
+        parser.add_argument('--dry-run', dest='dry_run', action='store_true', default=None)
+        parser.add_argument('--force', action='store_true', default=None)
+        parser.add_argument('--reason', dest='force_reason')
+        args = parser.parse_args(argv)
+        path = args.config_flag or args.config
+        if not path:
+            parser.error('a config is required for the base/checkpoint and fixed run settings')
+        overrides = {k: v for k, v in vars(args).items() if k not in ('config', 'config_flag') and v is not None}
+        return main(load_config(path, overrides))
     parser = argparse.ArgumentParser(description="Score one/two existing prediction sets; no inference")
     parser.add_argument("command", choices=["score"])
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--train-manifest", required=True)
     parser.add_argument("--references", required=True)
+    parser.add_argument('--exclude_clips', '--exclude-clips')
+    parser.add_argument('--group', choices=['strict', 'edge'])
+    parser.add_argument('--manifest-hashes')
     parser.add_argument("--predictions-a", required=True)
     parser.add_argument("--predictions-b")
     parser.add_argument("--condition-a")
@@ -443,11 +533,17 @@ def cli(argv=None):
     parser.add_argument("--out", required=True)
     parser.add_argument("--label", required=True)
     args = parser.parse_args(argv)
-    rows = reporting.read_manifest(args.manifest, args.limit, args.train_manifest)
+    from eval.frozen import verify_eval
+    verify_eval(vars(args))
+    read_options = {'group': args.group} if args.group else {}
+    rows = reporting.read_manifest(args.manifest, args.limit, args.train_manifest, **read_options)
+    if any(row.get('split') == 'strict' or row.get('group') in ('strict', 'edge') for row in rows):
+        verify_eval(dict(vars(args), group=args.group or 'strict'))
     systems = {"A": reporting.read_predictions(args.predictions_a, args.condition_a)}
     if args.predictions_b:
         systems["B"] = reporting.read_predictions(args.predictions_b, args.condition_b)
-    result = reporting.summarize(rows, read_references(args.references), systems, args.seed,
+    from eval.views import summarize
+    result = summarize(rows, read_references(args.references), systems, args.seed, exclude_clips=args.exclude_clips,
                                  label=args.label, provenance={"manifest": args.manifest,
                                                                "prediction_a": args.predictions_a,
                                                                "prediction_b": args.predictions_b, **git_info()})

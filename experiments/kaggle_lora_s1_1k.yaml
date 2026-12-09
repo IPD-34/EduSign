@@ -1,0 +1,39 @@
+# Operator-verified input layout, 2026-12-06. No paths are baked into Python.
+mode: train
+profile: kaggle_lora_s1_1k
+extraction_gpus: 2
+working_root: ${EDUSIGN_SESSION_WORKING_ROOT}
+cache_root: ${EDUSIGN_SESSION_WORKING_ROOT}/edusign-session-cache
+reference_temp_dir: ${EDUSIGN_SESSION_WORKING_ROOT}/edusign-session-cache/references
+references_path: null
+output_root: ${EDUSIGN_SAVED_OUTPUT}
+kaggle_input_root: /kaggle/input
+extractor_python: ${EDUSIGN_POSE_PYTHON}
+# Operator supplies actual session policy; Kaggle limit is UNKNOWN.
+limit_seconds: ${EDUSIGN_SESSION_LIMIT_SECONDS}
+reserve_seconds: ${EDUSIGN_SESSION_RESERVE_SECONDS}
+clips_url: null
+budget_plan: []
+kaggle_inputs:
+  unisign_dir: /kaggle/input/datasets/manasi1s/edusign-unisign/edusign-unisign
+  checkpoint: /kaggle/input/datasets/manasi1s/edusign-ckpt/edusign-ckpt/openasl_pose_only_slt.pth
+  det_model: /kaggle/input/datasets/hehehhehee/rtmw-lightweight/yolox_tiny_8xb8-300e_humanart-6f3252f9.onnx
+  pose_model: /kaggle/input/datasets/hehehhehee/rtmw-lightweight/rtmw-dw-l-m_simcc-cocktail14_270e-256x192_20231122.onnx
+run:
+  stage: 1
+  train_manifest: manifests/train_1k.csv
+  train_guard_manifest: manifests/train.csv
+  validation_manifest: manifests/val.csv
+  eval_manifest: manifests/eval300.csv
+  lr_lora: 0.0001
+  lr_projection: 0.0003
+  epochs: 5
+  batch_size: 1
+  gradient_accumulation: 4
+  label_smoothing: 0.1
+  validation_subset_size: 100
+  patience: 3
+  device: cuda
+  seed: 42
+  max_frames: 256
+  dtype: fp32

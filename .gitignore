@@ -27,3 +27,5 @@ local/
 # Session cache may contain licensed reference text; never save/upload/commit it.
 edusign-session-cache/
 kaggle_build/
+
+external/

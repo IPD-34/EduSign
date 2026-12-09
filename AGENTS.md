@@ -50,6 +50,6 @@
   process that already imported them and allows importlib availability probes.
 - Sentence text may exist only in configured session cache/git-ignored temporary
   storage, never saved output or Kaggle inputs/Datasets. Finalize removes references.
-- Official P1 strict set is manifests/strict.csv: 468 clips (P27 443, P1 25),
+- Official P1 strict set is manifests/strict.csv: 561 clips (P27=443, P31=93, P1=25),
   signer/article/clip disjoint from train/val/test/eval300. Warn for P1's small group.
   Retain old PROVISIONAL files for operator cleanup; do not delete them automatically.

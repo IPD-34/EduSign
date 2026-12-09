@@ -81,11 +81,45 @@ with contextlib.redirect_stdout(io.StringIO()),contextlib.redirect_stderr(io.Str
 print(json.dumps(r))
 '''
 
+GPU_COUNT_PROBE = r'''
+import os,re,subprocess
+try:
+ visible=os.environ.get('CUDA_VISIBLE_DEVICES')
+ devices=[]
+ if visible is None: devices=[None]
+ else:
+  prefix='GPU-' if visible.startswith('GPU-') else 'MIG-' if visible.startswith('MIG-') else None
+  for value in visible.split(','):
+   if prefix:
+    if not value.startswith(prefix): break
+    devices.append(value)
+   else:
+    match=re.match(r'^[+-]?\d+',value.strip())
+    if match is None or int(match.group())<0: break
+    devices.append(str(int(match.group())))
+ count=0
+ seen=set()
+ for device in devices:
+  if device in seen:
+   count=0
+   break
+  seen.add(device)
+  command=['nvidia-smi']+(['-i',device] if device is not None else [])+['--query-gpu=name','--format=csv,noheader']
+  result=subprocess.run(command,capture_output=True,text=True,check=False)
+  rows=[row for row in result.stdout.splitlines() if row.strip()]
+  if result.returncode or (device is not None and len(rows)!=1):
+   raise RuntimeError('GPU visibility query failed')
+  count+=len(rows)
+ r['gpu_count']=count
+except Exception as e: r['gpu_count_error']=type(e).__name__
+'''
+
 EXTRACTION_PROBE = r'''
 import contextlib,io,json,sys
 from importlib import metadata
 p=json.load(sys.stdin)
 r={'python':sys.version.split()[0],'versions':{}}
+''' + GPU_COUNT_PROBE + r'''
 for name in p['expected']['extraction']:
  try: r['versions'][name]=metadata.version(name)
  except metadata.PackageNotFoundError: r['versions'][name]='MISSING'
@@ -163,6 +197,12 @@ def run(config, *, runner=subprocess.run, disk_usage=shutil.disk_usage):
         try:
             env = subprocess_environment(pose_python, runner=runner)
             report = probe(pose_python, EXTRACTION_PROBE, payload, runner=runner, env=env)
+            requested = kr.extraction_gpu_count(cfg)
+            visible = report.get('gpu_count')
+            known = isinstance(visible, int) and not isinstance(visible, bool) and visible >= 0
+            check('extraction GPU count', known and requested <= visible,
+                  f"visible={visible if known else 'UNKNOWN'}, requested={requested}; "
+                  f"error={report.get('gpu_count_error', 'none')}")
             check('extraction Python', report.get('python') == expected['extraction_python'],
                   f"installed={report.get('python')}, expected={expected['extraction_python']}")
             for name, version in expected['extraction'].items():

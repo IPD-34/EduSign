@@ -38,13 +38,32 @@ def unique_rows(rows, id_column):
     return result
 
 
-def read_manifest(path, limit=None, train_manifest=None):
+def read_manifest(path, limit=None, train_manifest=None, *, group=None, metadata_path=None):
     with open(path, newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         needed = {"clip_id", "article_id", "signer_id", "split"}
-        if not needed <= set(reader.fieldnames or []):
+        if not (needed if metadata_path is None else {'clip_id', 'group'}) <= set(reader.fieldnames or []):
             raise ValueError(f"manifest needs {sorted(needed)}")
         rows = [dict(row, clip_id=clip_id(row["clip_id"])) for row in reader]
+    if metadata_path is not None:
+        with open(metadata_path, newline='', encoding='utf-8-sig') as fh:
+            reader = csv.DictReader(fh)
+            if not needed <= set(reader.fieldnames or []):
+                raise ValueError('manifest metadata needs clip_id,article_id,signer_id,split')
+            metadata_rows = list(reader)
+        metadata = unique_rows(metadata_rows, 'clip_id')
+        for row in rows:
+            if row['clip_id'] not in metadata:
+                raise ValueError('week6 clip missing frozen metadata')
+            for key in needed - {'clip_id'}:
+                value = metadata[row['clip_id']][key]
+                if key in row and row[key] != value:
+                    raise ValueError('week6 metadata conflicts with manifest')
+                row[key] = value
+    if group is not None:
+        if any('group' not in row for row in rows):
+            raise ValueError('UNKNOWN group column in evaluation manifest')
+        rows = [row for row in rows if row['group'] == group]
     unique_rows(rows, "clip_id")
     if any(r["split"] not in ("test", "val", "strict") for r in rows):
         raise ValueError("evaluation manifest must contain only held-out test/val/strict clips")
@@ -53,7 +72,7 @@ def read_manifest(path, limit=None, train_manifest=None):
     if train_manifest is not None:
         from core.splits import guard_eval
         guard_eval(rows, train_manifest)
-    if any(r["split"] == "strict" for r in rows):
+    if group == 'strict' or any(r["split"] == "strict" for r in rows):
         if train_manifest is None:
             raise ValueError("strict split requires full-train clip/article/signer guards")
         from core.splits import read_rows
@@ -122,7 +141,7 @@ def breakdowns(rows, hyps, refs, small_group_n=10):
     return result
 
 
-def summarize(rows, references, systems, seed, *, label, small_group_n=10, provenance=None):
+def summarize(rows, references, systems, seed, *, label, small_group_n=10, provenance=None, cached=None):
     """Compute single-system CIs, group scores and paired B-A comparisons.
 
     For controls, B=real and A=zeroed/shuffled. For arbitrary systems, insertion
@@ -146,7 +165,8 @@ def summarize(rows, references, systems, seed, *, label, small_group_n=10, prove
            "provenance": provenance or {}}
     for name, hyps in aligned.items():
         out["systems"][name] = {
-            "metrics": {n: bootstrap.bootstrap_ci(hyps, refs, fn, N_RESAMPLES, seed=seed)
+            "metrics": {n: (cached.interval(name, n, n_resamples=N_RESAMPLES, seed=seed) if cached is not None else
+                            bootstrap.bootstrap_ci(hyps, refs, fn, N_RESAMPLES, seed=seed))
                         for n, fn in metrics.METRICS.items()},
             "breakdowns": breakdowns(rows, hyps, refs, small_group_n)}
     if set(systems) == {"real", "zeroed", "shuffled"}:
@@ -157,8 +177,8 @@ def summarize(rows, references, systems, seed, *, label, small_group_n=10, prove
     for a, b in pairs:
         out["comparisons"][f"{b}-minus-{a}"] = {
             "system_a": a, "system_b": b,
-            "metrics": {n: bootstrap.paired_bootstrap(aligned[a], aligned[b], refs, fn,
-                                                     N_RESAMPLES, seed=seed)
+            "metrics": {n: (cached.paired(a, b, n, n_resamples=N_RESAMPLES, seed=seed) if cached is not None else
+                            bootstrap.paired_bootstrap(aligned[a], aligned[b], refs, fn, N_RESAMPLES, seed=seed))
                         for n, fn in metrics.METRICS.items()}}
     return out
 
@@ -187,6 +207,9 @@ def markdown(report, include_groups=True):
                 m = row["metrics"]
                 lines.append(f"| {row[group]} | {row['n_clips']} | {m['bleu']:.4f} | {m['chrf']:.4f} | "
                              f"{m['rouge_l']:.4f} | {row['warning']} |")
+    if report.get('duplicate_views'):
+        lines += ['', '## All clips', '', f"Clips: {report['n_clips']}", '',
+                  '## Without duplicates', '', markdown(report['duplicate_views']['without_duplicates'], include_groups)]
     return "\n".join(lines) + "\n"
 
 

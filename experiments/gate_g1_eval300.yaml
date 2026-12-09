@@ -2,7 +2,8 @@
 manifest: manifests/eval300.csv
 train_manifest: manifests/train.csv
 baseline_predictions: ${EDUSIGN_G1_BASELINE_PREDICTIONS}
-finetuned_predictions: ${EDUSIGN_G1_FINETUNED_PREDICTIONS}
+# Resolved from the eval summary's predictions_dir and label (lora_eval300_real.csv).
+finetuned_predictions: null
 baseline_metadata: ${EDUSIGN_G1_BASELINE_METADATA}
 finetuned_metadata: ${EDUSIGN_G1_FINETUNED_METADATA}
 controls_metrics: ${EDUSIGN_G1_CONTROLS_METRICS}

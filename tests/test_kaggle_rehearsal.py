@@ -10,7 +10,12 @@ from notebooks import kaggle_run as kr
 from eval import reporting, run_eval
 
 CONFIGS = ("kaggle_smoke.yaml", "kaggle_eval300_zero_shot.yaml", "kaggle_eval300.yaml",
-           "kaggle_strict_zero_shot.yaml", "kaggle_strict.yaml")
+           "kaggle_strict_zero_shot.yaml", "kaggle_strict.yaml",
+           "kaggle_lora_s1_1k.yaml", "kaggle_lora_s1_3k.yaml",
+           "kaggle_lora_s1_3k_warm.yaml", "kaggle_lora_s1_3k_noaug.yaml",
+           "kaggle_eval300b_zero_shot.yaml", "kaggle_eval300b.yaml")
+LORA_MANIFESTS = {"kaggle_lora_s1_1k.yaml": "manifests/train_1k.csv",
+                  "kaggle_lora_s1_3k.yaml": "manifests/train_3k.csv"}
 
 
 @pytest.fixture
@@ -25,6 +30,7 @@ def layout(tmp_path, monkeypatch):
             "EDUSIGN_SESSION_LIMIT_SECONDS": "60000",
             "EDUSIGN_SESSION_RESERVE_SECONDS": "600",
             "EDUSIGN_EVAL_ADAPTER": str(tmp_path / "adapter.pt"),
+            "EDUSIGN_1K_ADAPTER": str(tmp_path / "initial_adapter.pt"),
         }
         for key in set(re.findall(r"\$\{([^}]+)\}", source.read_text())):
             assert key in values, f"fixture needs an explicit value for {key}"
@@ -44,6 +50,8 @@ def layout(tmp_path, monkeypatch):
         Path(cfg["extractor_python"]).write_text("# fake interpreter; never executed\n")
         if cfg["run"].get("adapter_path"):
             Path(cfg["run"]["adapter_path"]).write_bytes(b"FAKE")
+        if cfg["run"].get("init_adapter"):
+            Path(cfg["run"]["init_adapter"]).write_bytes(b"FAKE")
         return cfg
     return build
 
@@ -76,6 +84,13 @@ def backend_factory(monkeypatch):
 
 @pytest.mark.parametrize("name", CONFIGS)
 def test_real_prepare_rehearsal(name, layout, backend_factory, monkeypatch, capsys, caplog):
+    if name in LORA_MANIFESTS:
+        expected_config = yaml.safe_load((kr.REPO / 'experiments/kaggle_smoke.yaml').read_text())
+        expected_config['profile'] = Path(name).stem
+        expected_config['run']['train_manifest'] = LORA_MANIFESTS[name]
+        expected_config['run']['epochs'] = 5
+        expected_config['extraction_gpus'] = 2
+        assert yaml.safe_load((kr.REPO / 'experiments' / name).read_text()) == expected_config
     backend = backend_factory(layout(name))
     reads = []
     original = run_eval.read_references
@@ -88,6 +103,10 @@ def test_real_prepare_rehearsal(name, layout, backend_factory, monkeypatch, caps
     if backend.cfg["mode"] == "train":
         from train.train_lora import manifest_sets, validate_config
         validate_config(cfg)
+        if name in LORA_MANIFESTS:
+            assert Path(cfg['train_manifest']) == (kr.REPO / LORA_MANIFESTS[name]).resolve()
+            assert cfg['epochs'] == 5
+            assert backend.cfg['extraction_gpus'] == 2
         train, val = manifest_sets(cfg)
         expected = sorted({r["clip_id"] for r in train + val})
     else:

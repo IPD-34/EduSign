@@ -10,7 +10,7 @@ run in this phase. The new code reads **existing** predictions/metrics only.
 | `manifests/eval300.csv` | 300 | 27 | 27 | 0 |
 | `manifests/test.csv` | 6506 | 32 | 32 | 0 |
 | `manifests/train.csv` | 52860 | 35 | — | — |
-| `manifests/strict.csv` | 468 | 2 | 0 | 0 |
+| `manifests/strict.csv` | 561 | 3 | 0 | 0 |
 
 The plan's 33-of-35 interpreter overlap does not match these manifests. The
 actual full-test overlap is **32 of 32**, and eval300 is **27 of 27**. `test.csv`
@@ -18,7 +18,7 @@ is the existing held-out-article evaluation manifest (its articles are disjoint
 from training); eval300 is a subset, so results on them are not independent.
 `val.csv` is also article-held-out, but used for model selection, not proposed as
 an independent final G1 test. The official strict set is now `strict.csv`:
-P27 has 443 clips and P1 has 25. It has no clip, article or signer overlap with
+P27=443, P31=93, P1=25. It has no clip, article or signer overlap with
 train, val, test or eval300. Its split label is `strict`. Per-signer tables use
 a small-group threshold of 30, so P1 receives a warning.
 
@@ -119,7 +119,7 @@ python -B eval/gate_g1.py --config experiments/gate_g1_heldout_articles.yaml
 ```
 
 For the official strict set, supply matching prediction/metadata/control
-artifacts covering all 468 IDs:
+artifacts covering all 561 IDs:
 
 ```bash
 python -B eval/gate_g1.py --config experiments/gate_g1_strict.yaml

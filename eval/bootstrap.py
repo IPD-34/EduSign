@@ -24,7 +24,19 @@ def _take(seq, idx):
     return [seq[i] for i in idx]
 
 
-def bootstrap_ci(hyps, refs, metric_fn, n_resamples=1000, *, seed):
+def resample_indices(rng, n, strata=None):
+    """Optional within-stratum clip draws preserve every signer's clip count."""
+    if strata is None:
+        return rng.integers(0, n, size=n)
+    if len(strata) != n:
+        raise ValueError('strata length differs from clips')
+    groups = {}
+    for i, value in enumerate(strata):
+        groups.setdefault(value, []).append(i)
+    return np.concatenate([rng.choice(group, size=len(group), replace=True) for group in groups.values()])
+
+
+def bootstrap_ci(hyps, refs, metric_fn, n_resamples=1000, *, seed, strata=None):
     """Percentile bootstrap CI of a corpus metric.
 
     Resamples clip indices with replacement, recomputes metric_fn on each
@@ -37,7 +49,7 @@ def bootstrap_ci(hyps, refs, metric_fn, n_resamples=1000, *, seed):
     rng = np.random.default_rng(seed)
     scores = np.empty(n_resamples)
     for b in range(n_resamples):
-        idx = rng.integers(0, n, size=n)
+        idx = resample_indices(rng, n, strata)
         scores[b] = metric_fn(_take(hyps, idx), _take(refs, idx))
     low, high = np.percentile(scores, [2.5, 97.5])
     return {
@@ -50,7 +62,7 @@ def bootstrap_ci(hyps, refs, metric_fn, n_resamples=1000, *, seed):
     }
 
 
-def paired_bootstrap(hyps_a, hyps_b, refs, metric_fn, n_resamples=1000, *, seed):
+def paired_bootstrap(hyps_a, hyps_b, refs, metric_fn, n_resamples=1000, *, seed, strata=None):
     """Paired percentile bootstrap of system B against system A.
 
     The SAME resampled clip indices are used for both systems in every resample.
@@ -69,7 +81,7 @@ def paired_bootstrap(hyps_a, hyps_b, refs, metric_fn, n_resamples=1000, *, seed)
     rng = np.random.default_rng(seed)
     deltas = np.empty(n_resamples)
     for b in range(n_resamples):
-        idx = rng.integers(0, n, size=n)
+        idx = resample_indices(rng, n, strata)
         r = _take(refs, idx)
         deltas[b] = metric_fn(_take(hyps_b, idx), r) - metric_fn(_take(hyps_a, idx), r)
     low, high = np.percentile(deltas, [2.5, 97.5])
