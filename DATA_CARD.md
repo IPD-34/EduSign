@@ -102,7 +102,7 @@ Hashes and row counts were computed from the files when this section was written
 - Edge candidates (`manifests/edge_candidates_test.csv`): 200 rows, 195 unique clips, 50 per flag (`has_acronym`, `has_digit`, `long_sentence`, `short_sentence`).
 - `week6_pose_clips.csv` lists the 756 clips (561 strict + 195 edge) for pose extraction.
 - Poses for all 756 clips were extracted on Colab (T4) in chunks of 75. `check_poses.py` passed and was re-run locally on all 756 poses: expected=756 found=756 missing=0 bad=0 extra=0, out-of-range warnings in 396 files with 55 points at score >= 0.3. The pose ID-set hash is `71381e040d808479`.
-- The poses are not in the repository. They are shared with P2 on the supervisor's approval of 5 Dec 2026.
+- The poses are not in the repository. They are shared with P2 on the written approval of 5 Dec 2026.
 
 Pose flags for the Week 6 sets (`manifests/edge_week6_pose_flags.csv`, written by `data/make_pose_flags.py` from the Colab `clip_stats.csv` files; counts of clips):
 
@@ -187,6 +187,6 @@ Fresh machine:
 
 ## Licence and handling limits
 
-ASL STEM Wiki clips and their derivatives, including extracted poses, are restricted by the applicable Microsoft non-commercial research licence as documented in the repository. Do not commit, redistribute, upload, or share clips, poses, sentence text, or reference data. Keep restricted material in local ignored paths and regenerate it from permitted identifiers when required. The project’s commercial and patent-use implications remain unverified and require supervisor/legal review.
+ASL STEM Wiki clips and their derivatives, including extracted poses, are restricted by the applicable Microsoft non-commercial research licence as documented in the repository. Never commit clips, poses, sentence text or reference data to this repository. Sharing outside the repository is governed by the written approval below. Keep restricted material in local ignored paths and regenerate it from permitted identifiers when required. The project’s commercial and patent-use implications remain unverified and require supervisor/legal review.
 
-Poses for the Week 6 strict and edge sets (756 clips) were shared with P2 only, through a private Drive folder, on the supervisor's approval of 5 Dec 2026 (see `docs/decision_log.md`). That approval does not cover sharing beyond P2. Nothing from the restricted data is in the repository.
+Poses for the Week 6 strict and edge sets (756 clips) were shared with P2 only, through a private Drive folder, on the written approval of 5 Dec 2026 (see `docs/decision_log.md`). The Microsoft licence restricts sharing of the data and derivatives. A written approval dated 5 December 2026 (paper copy, held by the project team, not stored in this repository) permits the project team to share the data and derivatives, including poses, in any venue; this is as stated by the data owner (P1). Current practice: poses are shared only as private datasets built from manifest ids, and videos, sentence text, references and term lists are never committed. Nothing from the restricted data is in the repository.
