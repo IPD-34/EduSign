@@ -9,6 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
+from audit_signs import distance, trajectory
+
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
@@ -27,7 +29,7 @@ def read_subset():
 
 
 def build_index(out_dir):
-    selected = {}
+    candidates = {}
     for row in read_subset():
         video_name = row["Video file"]
         if Path(video_name).name != video_name or "\\" in video_name:
@@ -48,21 +50,34 @@ def build_index(out_dir):
         if len(hits):
             first, last = int(hits[0]), int(hits[-1])
             visibility = float(np.mean(hand[first:last + 1]))
+            hand_score = float(np.mean(right[first:last + 1]) + np.mean(left[first:last + 1]))
             leading = first / frames
             trailing = (frames - last - 1) / frames
         else:
             visibility = 0.0
+            hand_score = 0.0
             leading = trailing = 1.0
         both = float(np.mean(right & left))
         word = row["word"].lower()
-        rank = (-visibility, frames, video_name)
-        if word not in selected or rank < selected[word][0]:
-            index = {"gloss": word, "clip_path": str(video.resolve()), "landmark_path": str(pose.resolve()),
-                     "signer_id": row["Participant ID"], "n_frames": frames, "hand_visibility": visibility}
-            meta = {"word": word, "source_gloss": row["gloss"], "Video file": video_name,
-                    "split": row["split"], "both_hands_fraction": both, "low_quality": visibility < 0.5,
-                    "overall_visibility": overall, "leading_rest": leading, "trailing_rest": trailing}
-            selected[word] = (rank, index, meta)
+        index = {"gloss": word, "clip_path": str(video.resolve()), "landmark_path": str(pose.resolve()),
+                 "signer_id": row["Participant ID"], "n_frames": frames, "hand_visibility": visibility}
+        meta = {"word": word, "source_gloss": row["gloss"], "Video file": video_name,
+                "split": row["split"], "both_hands_fraction": both, "low_quality": visibility < 0.5,
+                "overall_visibility": overall, "leading_rest": leading, "trailing_rest": trailing}
+        candidates.setdefault(word, []).append((frames, hand_score, video_name, index, meta))
+    selected = {}
+    for word, clips in candidates.items():
+        median_frames = statistics.median(clip[0] for clip in clips)
+        eligible = [clip for clip in clips if clip[0] >= 0.6 * median_frames] or clips
+        best_hand_score = max(clip[1] for clip in eligible)
+        eligible = [clip for clip in eligible if clip[1] >= 0.8 * best_hand_score] or eligible
+        trajectories = {clip[2]: trajectory(clip[2])[0] for clip in clips}
+        def rank(clip):
+            total = sum(distance(trajectories[clip[2]], trajectories[other[2]])
+                        for other in clips if other[2] != clip[2])
+            return (total, -clip[1], abs(clip[0] - median_frames), clip[2])
+        chosen = min(eligible, key=rank)
+        selected[word] = (rank(chosen), chosen[3], chosen[4])
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     for filename, columns, position in (("sign_index.csv", INDEX_COLUMNS, 1), ("sign_index_meta.csv", META_COLUMNS, 2)):
