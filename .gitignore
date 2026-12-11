@@ -35,3 +35,6 @@ demo_words/text_to_sign/out/
 *.npz
 *.npy
 *.pkl
+handoff_data/c1_bundle/
+handoff_data/c1_poses/
+handoff_data/poses_train3k/
