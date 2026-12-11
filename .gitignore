@@ -46,3 +46,5 @@ paper_render_tmp/
 paper_bw_render_tmp/
 
 CLAUDE.md
+
+handoff_data/c1_references.csv
