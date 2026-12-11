@@ -29,3 +29,9 @@ edusign-session-cache/
 kaggle_build/
 
 external/
+demo_words/text_to_sign/data/
+demo_words/text_to_sign/out/
+*.mp4
+*.npz
+*.npy
+*.pkl
