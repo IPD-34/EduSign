@@ -1,0 +1,18 @@
+{
+  "c1": {
+    "n_settings": 36,
+    "best_objective": 0.1176301409260857,
+    "min_objective": 0.031924072476272644,
+    "degenerate_tie": false,
+    "bias_at_edge": true,
+    "threshold_at_edge": true
+  },
+  "all_terms": {
+    "n_settings": 6,
+    "best_objective": 0.24101236698303133,
+    "min_objective": 0.13402358354903654,
+    "degenerate_tie": false,
+    "bias_at_edge": false,
+    "threshold_at_edge": null
+  }
+}

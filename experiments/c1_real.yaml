@@ -1,0 +1,3 @@
+unisign_dir: ${EDUSIGN_UNISIGN_DIR}
+checkpoint: ${EDUSIGN_CHECKPOINT}
+seed: 42

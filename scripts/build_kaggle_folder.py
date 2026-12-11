@@ -2,8 +2,10 @@
 import argparse
 import csv
 from fnmatch import fnmatch
+import json
 from pathlib import Path
 import shutil
+import subprocess
 
 EXCLUDED = {'.venv-eval', 'env', '.venv', '.pytest_cache', '.git', '__pycache__', 'local', 'kaggle_build'}
 PATTERNS = ('*.pkl', '*.pt', '*.pth', '*.ckpt', '*.mp4', '*.npy', '*.npz', '*.onnx')
@@ -62,6 +64,16 @@ def build(repo):
         return {n for n in names if n in EXCLUDED or any(fnmatch(n.lower(), p) for p in PATTERNS)}
     folder = target / 'edusign_kaggle'
     shutil.copytree(repo, folder, ignore=ignore)
+    revision = {'commit': 'UNKNOWN', 'dirty': 'UNKNOWN'}
+    git_dir = repo / '.git'
+    if git_dir.is_file() or (git_dir / 'HEAD').is_file():
+        try:
+            commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=repo, capture_output=True, text=True, check=True)
+            status = subprocess.run(['git', 'status', '--porcelain'], cwd=repo, capture_output=True, text=True, check=True)
+            revision = {'commit': commit.stdout.strip(), 'dirty': bool(status.stdout)}
+        except (OSError, subprocess.SubprocessError):
+            pass
+    (folder / 'build_commit.json').write_text(json.dumps(revision) + '\n', encoding='utf-8')
     return verify(folder)
 
 

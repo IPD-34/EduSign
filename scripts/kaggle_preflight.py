@@ -158,6 +158,11 @@ def run(config, *, runner=subprocess.run, disk_usage=shutil.disk_usage):
     except Exception as exc:
         check('configuration', False, type(exc).__name__)
         return checks
+    if cfg.get('prebuilt_pose_dir'):
+        directory = Path(cfg['prebuilt_pose_dir'])
+        for name in ('files.sha256', 'ids.sha256'):
+            exists = (directory / name).is_file()
+            check('prebuilt ' + name, exists, 'exists' if exists else 'missing')
     inputs = {k: Path(cfg['kaggle_input_root']) / v for k,v in cfg['kaggle_inputs'].items()}
     cfg['kaggle_inputs'] = {k: str(v.resolve()) for k,v in inputs.items()}
     for name, value in inputs.items():

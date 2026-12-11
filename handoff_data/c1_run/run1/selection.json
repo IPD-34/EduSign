@@ -1,0 +1,11 @@
+{
+  "c1": {
+    "condition": "c1",
+    "bias": 0.5,
+    "threshold": 0.5
+  },
+  "all_terms": {
+    "condition": "all_terms",
+    "bias": 3.0
+  }
+}

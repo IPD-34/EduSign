@@ -1,0 +1,338 @@
+[
+  {
+    "condition": "c1",
+    "bias": 0.5,
+    "threshold": 0.5,
+    "dev_accuracy": 0.12021857923497267,
+    "dev_false_positive_rate": 0.0025884383088869713,
+    "objective": 0.1176301409260857
+  },
+  {
+    "condition": "c1",
+    "bias": 0.5,
+    "threshold": 0.6,
+    "dev_accuracy": 0.12021857923497267,
+    "dev_false_positive_rate": 0.0025884383088869713,
+    "objective": 0.1176301409260857
+  },
+  {
+    "condition": "c1",
+    "bias": 0.5,
+    "threshold": 0.7,
+    "dev_accuracy": 0.12021857923497267,
+    "dev_false_positive_rate": 0.0025884383088869713,
+    "objective": 0.1176301409260857
+  },
+  {
+    "condition": "c1",
+    "bias": 0.5,
+    "threshold": 0.8,
+    "dev_accuracy": 0.12021857923497267,
+    "dev_false_positive_rate": 0.0025884383088869713,
+    "objective": 0.1176301409260857
+  },
+  {
+    "condition": "c1",
+    "bias": 0.5,
+    "threshold": 0.9,
+    "dev_accuracy": 0.12021857923497267,
+    "dev_false_positive_rate": 0.0025884383088869713,
+    "objective": 0.1176301409260857
+  },
+  {
+    "condition": "c1",
+    "bias": 0.5,
+    "threshold": 0.95,
+    "dev_accuracy": 0.12021857923497267,
+    "dev_false_positive_rate": 0.0025884383088869713,
+    "objective": 0.1176301409260857
+  },
+  {
+    "condition": "c1",
+    "bias": 1.0,
+    "threshold": 0.5,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.11159045153868277
+  },
+  {
+    "condition": "c1",
+    "bias": 1.0,
+    "threshold": 0.6,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.11159045153868277
+  },
+  {
+    "condition": "c1",
+    "bias": 1.0,
+    "threshold": 0.7,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.11159045153868277
+  },
+  {
+    "condition": "c1",
+    "bias": 1.0,
+    "threshold": 0.8,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.11159045153868277
+  },
+  {
+    "condition": "c1",
+    "bias": 1.0,
+    "threshold": 0.9,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0028760425654299686,
+    "objective": 0.11187805579522578
+  },
+  {
+    "condition": "c1",
+    "bias": 1.0,
+    "threshold": 0.95,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0023008340523439745,
+    "objective": 0.11245326430831176
+  },
+  {
+    "condition": "c1",
+    "bias": 2.0,
+    "threshold": 0.5,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.10612597066436583
+  },
+  {
+    "condition": "c1",
+    "bias": 2.0,
+    "threshold": 0.6,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.10612597066436583
+  },
+  {
+    "condition": "c1",
+    "bias": 2.0,
+    "threshold": 0.7,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.10612597066436583
+  },
+  {
+    "condition": "c1",
+    "bias": 2.0,
+    "threshold": 0.8,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.0031636468219729654,
+    "objective": 0.10612597066436583
+  },
+  {
+    "condition": "c1",
+    "bias": 2.0,
+    "threshold": 0.9,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0028760425654299686,
+    "objective": 0.11187805579522578
+  },
+  {
+    "condition": "c1",
+    "bias": 2.0,
+    "threshold": 0.95,
+    "dev_accuracy": 0.11475409836065574,
+    "dev_false_positive_rate": 0.0020132297958009777,
+    "objective": 0.11274086856485477
+  },
+  {
+    "condition": "c1",
+    "bias": 3.0,
+    "threshold": 0.5,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.00546448087431694,
+    "objective": 0.10382513661202185
+  },
+  {
+    "condition": "c1",
+    "bias": 3.0,
+    "threshold": 0.6,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.00546448087431694,
+    "objective": 0.10382513661202185
+  },
+  {
+    "condition": "c1",
+    "bias": 3.0,
+    "threshold": 0.7,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.00546448087431694,
+    "objective": 0.10382513661202185
+  },
+  {
+    "condition": "c1",
+    "bias": 3.0,
+    "threshold": 0.8,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.00546448087431694,
+    "objective": 0.10382513661202185
+  },
+  {
+    "condition": "c1",
+    "bias": 3.0,
+    "threshold": 0.9,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.004314063848144953,
+    "objective": 0.10497555363819384
+  },
+  {
+    "condition": "c1",
+    "bias": 3.0,
+    "threshold": 0.95,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.001725625539257981,
+    "objective": 0.10756399194708081
+  },
+  {
+    "condition": "c1",
+    "bias": 5.0,
+    "threshold": 0.5,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.014955421340235836,
+    "objective": 0.09433419614610296
+  },
+  {
+    "condition": "c1",
+    "bias": 5.0,
+    "threshold": 0.6,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.014955421340235836,
+    "objective": 0.09433419614610296
+  },
+  {
+    "condition": "c1",
+    "bias": 5.0,
+    "threshold": 0.7,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.014955421340235836,
+    "objective": 0.09433419614610296
+  },
+  {
+    "condition": "c1",
+    "bias": 5.0,
+    "threshold": 0.8,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.014955421340235836,
+    "objective": 0.09433419614610296
+  },
+  {
+    "condition": "c1",
+    "bias": 5.0,
+    "threshold": 0.9,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.011216566005176877,
+    "objective": 0.09807305148116191
+  },
+  {
+    "condition": "c1",
+    "bias": 5.0,
+    "threshold": 0.95,
+    "dev_accuracy": 0.1092896174863388,
+    "dev_false_positive_rate": 0.0023008340523439745,
+    "objective": 0.10698878343399482
+  },
+  {
+    "condition": "c1",
+    "bias": 8.0,
+    "threshold": 0.5,
+    "dev_accuracy": 0.07103825136612021,
+    "dev_false_positive_rate": 0.03911417888984757,
+    "objective": 0.031924072476272644
+  },
+  {
+    "condition": "c1",
+    "bias": 8.0,
+    "threshold": 0.6,
+    "dev_accuracy": 0.07103825136612021,
+    "dev_false_positive_rate": 0.03911417888984757,
+    "objective": 0.031924072476272644
+  },
+  {
+    "condition": "c1",
+    "bias": 8.0,
+    "threshold": 0.7,
+    "dev_accuracy": 0.07103825136612021,
+    "dev_false_positive_rate": 0.03911417888984757,
+    "objective": 0.031924072476272644
+  },
+  {
+    "condition": "c1",
+    "bias": 8.0,
+    "threshold": 0.8,
+    "dev_accuracy": 0.07103825136612021,
+    "dev_false_positive_rate": 0.03911417888984757,
+    "objective": 0.031924072476272644
+  },
+  {
+    "condition": "c1",
+    "bias": 8.0,
+    "threshold": 0.9,
+    "dev_accuracy": 0.08196721311475409,
+    "dev_false_positive_rate": 0.02444636180615473,
+    "objective": 0.057520851308599366
+  },
+  {
+    "condition": "c1",
+    "bias": 8.0,
+    "threshold": 0.95,
+    "dev_accuracy": 0.09836065573770492,
+    "dev_false_positive_rate": 0.007477710670117918,
+    "objective": 0.090882945067587
+  },
+  {
+    "condition": "all_terms",
+    "bias": 0.5,
+    "threshold": null,
+    "dev_accuracy": 0.15846994535519127,
+    "dev_false_positive_rate": 0.004601668104687949,
+    "objective": 0.1538682772505033
+  },
+  {
+    "condition": "all_terms",
+    "bias": 1.0,
+    "threshold": null,
+    "dev_accuracy": 0.18032786885245902,
+    "dev_false_positive_rate": 0.009203336209375898,
+    "objective": 0.17112453264308314
+  },
+  {
+    "condition": "all_terms",
+    "bias": 2.0,
+    "threshold": null,
+    "dev_accuracy": 0.19672131147540983,
+    "dev_false_positive_rate": 0.01898188093183779,
+    "objective": 0.17773943054357205
+  },
+  {
+    "condition": "all_terms",
+    "bias": 3.0,
+    "threshold": null,
+    "dev_accuracy": 0.2786885245901639,
+    "dev_false_positive_rate": 0.03767615760713258,
+    "objective": 0.24101236698303133
+  },
+  {
+    "condition": "all_terms",
+    "bias": 5.0,
+    "threshold": null,
+    "dev_accuracy": 0.273224043715847,
+    "dev_false_positive_rate": 0.08196721311475409,
+    "objective": 0.19125683060109294
+  },
+  {
+    "condition": "all_terms",
+    "bias": 8.0,
+    "threshold": null,
+    "dev_accuracy": 0.22404371584699453,
+    "dev_false_positive_rate": 0.09002013229795801,
+    "objective": 0.13402358354903654
+  }
+]

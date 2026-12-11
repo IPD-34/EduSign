@@ -125,9 +125,14 @@ class Cache:
         except (OSError, ValueError, KeyError):
             return False
 
-    def finish(self, kind, cid):
+    def finish(self, kind, cid, *, extra=None):
         path = self.path(kind, cid)
-        atomic_json(self.receipt(kind, cid), {"fingerprint": self.fingerprint, "sha256": file_hash(path)})
+        receipt = {"fingerprint": self.fingerprint, "sha256": file_hash(path)}
+        if extra is not None:
+            if set(extra) & set(receipt):
+                raise ValueError("receipt metadata cannot replace integrity fields")
+            receipt.update(extra)
+        atomic_json(self.receipt(kind, cid), receipt)
 
 
 class RealBackend:
@@ -261,6 +266,42 @@ class RealBackend:
 
     def complete(self, kind, cid):
         return self.cache.complete(kind, cid)
+
+    def import_prebuilt_poses(self, ids):
+        directory = self.cfg.get("prebuilt_pose_dir")
+        if not directory:
+            return
+        directory = Path(directory)
+        checksum = (directory / "ids.sha256").read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", checksum):
+            raise ValueError("invalid prebuilt ids.sha256")
+        hashes = {}
+        for line in (directory / "files.sha256").read_text(encoding="utf-8").splitlines():
+            match = re.fullmatch(r"([0-9a-fA-F]{64})  ([0-9A-Za-z&._-]+)\.pkl", line)
+            if not match or match.group(2) in hashes:
+                raise ValueError("invalid prebuilt files.sha256")
+            hashes[match.group(2)] = match.group(1).lower()
+        for cid in ids:
+            source = directory / (cid + ".pkl")
+            target = self.cache.path("pose", cid)
+            if cid not in hashes or not source.is_file():
+                self.cache.receipt("pose", cid).unlink(missing_ok=True)
+                print(f"prebuilt pose missing for {cid}; extraction required", flush=True)
+                continue
+            if file_hash(source) != hashes[cid] or not source.stat().st_size:
+                self.cache.receipt("pose", cid).unlink(missing_ok=True)
+                print(f"prebuilt pose hash mismatch for {cid}; extraction required", flush=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            staging = target.with_name(target.name + ".part")
+            shutil.copyfile(source, staging)
+            if file_hash(staging) != hashes[cid]:
+                staging.unlink()
+                self.cache.receipt("pose", cid).unlink(missing_ok=True)
+                print(f"prebuilt pose hash mismatch for {cid}; extraction required", flush=True)
+                continue
+            staging.replace(target)
+            self.cache.finish("pose", cid, extra={"source": "prebuilt", "ids_sha256": checksum})
 
     def fetch(self, cid):
         self.fetch_many([cid])
@@ -396,7 +437,19 @@ class RealBackend:
     def run(self, session):
         if self.cfg["mode"] == "train":
             from train.train_lora import main
-            return main(self.run_cfg, session=session)
+            provenance = {"train_manifest_sha256": file_hash(self.run_cfg["train_manifest"])}
+            if self.run_cfg.get("validation_manifest"):
+                provenance["val_manifest_sha256"] = file_hash(self.run_cfg["validation_manifest"])
+            path = REPO / "build_commit.json"
+            provenance["build_commit"] = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else "UNKNOWN"
+            try:
+                return main(self.run_cfg, session=session)
+            finally:
+                metrics = self.output / "metrics.json"
+                if metrics.is_file():
+                    record = json.loads(metrics.read_text(encoding="utf-8"))
+                    record.update(provenance)
+                    atomic_json(metrics, record)
         from eval.run_eval import main
         return main(self.run_cfg, session=session, json_only=True)
 
@@ -477,6 +530,8 @@ def _run_flow(cfg, versions, differences, dry_run, backend, clock):
     try:
         ids = backend.prepare()
         report["n_clips"] = len(ids)
+        if cfg.get("prebuilt_pose_dir") and not dry_run:
+            backend.import_prebuilt_poses(ids)
         if hasattr(backend, "extract_many"):
             pending = [cid for cid in ids if not backend.complete("pose", cid)]
             videos = [cid for cid in pending if not backend.complete("video", cid)]

@@ -24,10 +24,15 @@ def _fused_pose_tokens(model, src):
 @torch.no_grad()
 def embed(pose_array):
     """Use core.infer.load_model's default; return unit-norm float32 (D,)."""
+    return embed_raw(infer.retained_to_raw(pose_array))
+
+
+@torch.no_grad()
+def embed_raw(raw):
+    """Embed a raw pose dictionary through the existing online loader."""
     translator = infer._default
     if translator is None:
         raise RuntimeError("call load_model first")
-    raw = infer.retained_to_raw(pose_array)  # reuses eval.subsample.subsample_indices
     if len(raw['scores']) > 256:
         raise ValueError("pose exceeds the 256-frame cap after subsampling")
     sample = infer.runtime.pose_sample(translator.loader, raw)
