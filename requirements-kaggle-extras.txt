@@ -1,8 +1,0 @@
-# Operator-verified extras; excluded from the runner's strict pin checker.
-sentencepiece==0.2.3
-einops
-# Install torchvision separately with --no-deps from https://download.pytorch.org/whl/cu128
-torchvision==0.26.0+cu128
-pillow==13.0.0
-pandas==2.1.4
-protobuf==4.25.3

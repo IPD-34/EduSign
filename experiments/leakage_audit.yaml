@@ -1,8 +1,0 @@
-train_manifest: manifests/train.csv
-eval_manifests:
-  - manifests/val300.csv
-  - manifests/eval300.csv
-  - manifests/eval300b.csv
-  - manifests/eval_article_heldout.csv
-  - manifests/strict_fresh.csv
-seed: 42

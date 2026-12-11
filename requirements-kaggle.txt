@@ -1,2 +1,0 @@
-# Operator-verified Kaggle training venv, Python 3.11. Strict runtime check.
--r requirements-local.txt

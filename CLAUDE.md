@@ -1,11 +1,1 @@
-# EduSign (Path B: Uni-Sign + RTMW), rules for Claude Code
-- Backbone: Uni-Sign pose-only, OpenASL checkpoint: 4 part-wise ST-GCN encoders + mT5-base decoder. Input: RTMW 133 pts -> 69 kept pts (9 body, 42 hands, 18 face), (x, y, conf), <=256 frames.
-- Generation settings are FIXED in every run: beam 4, max 100 new tokens. Never change them silently.
-- Trainable weights stay fp32 (T4 has no native bf16; mT5 is unstable in fp16).
-- LoRA: mT5 attention q,v, rank 16, alpha 32, dropout 0.05; pose projection trained; lr 1e-4 to 3e-4 (projection higher); label smoothing 0.1; early stop on val chrF.
-- Every run takes ONE config file from experiments/ and logs git hash, config, seed.
-- Eval always reports real vs zeroed vs shuffled pose, paired bootstrap (1000 resamples) CIs, per-signer and per-article breakdowns.
-- Eval must be deterministic: fix the seed; do not let random.sample in Uni-Sign's loader make eval non-deterministic; frame cap 256 with deterministic subsampling at eval.
-- NEVER commit videos, .pkl, checkpoints or sentence text. Never hard-code paths. Never invent library APIs: check the installed version.
-- Splits are by article (strict set also by signer). Never evaluate on training data.
-- Before declaring done: run pytest and the leakage test.
+Read before writing: list folders and open the CSV or JSON you depend on, print the first 10 rows, the column names and the row count; never guess file names, column names or gloss formats. One phase at a time; do not start phase N+1 until phase N's tests pass and their output is shown. Run the phase's tests after every change; "done" means test output is shown. No mock data, no placeholder clips, no hand-typed word-to-file mappings; the index is built by code from the dataset files. If a word has no stored sign, say so; never substitute a close sign without labelling it as a suggestion. Never commit, upload or print videos, landmarks or sentence text. New code goes in demo_words/text_to_sign/. If a gate fails, stop and report the numbers; do not lower the gate. Print python and library versions at the start of every run. The system is retrieval from a sign dictionary, not generation: single words, closed vocabulary.

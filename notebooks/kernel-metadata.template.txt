@@ -1,9 +1,0 @@
-STATUS: UNKNOWN schema; NOT a Kaggle CLI/API JSON payload.
-REQUIRED VISIBILITY: PRIVATE (verify in Kaggle UI).
-ENTRY SCRIPT: notebooks/kaggle_run.py
-LANGUAGE: Python; CUDA GPU for real runs, CPU for dry-run.
-INPUTS: operator-selected private code/base assets/ID manifests only.
-INTERNET: required for selected clip fetches; no model weight downloads.
-OUTPUTS: permitted adapter/JSON directory only; finalize/remove session cache first.
-KERNEL ID, DATASET IDS AND VERIFIED JSON FIELD NAMES: UNKNOWN.
-Do not upload this checklist as kernel-metadata.json.

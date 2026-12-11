@@ -38,3 +38,9 @@ demo_words/text_to_sign/out/
 handoff_data/c1_bundle/
 handoff_data/c1_poses/
 handoff_data/poses_train3k/
+subset/
+subset.zip
+demo_words/text_to_sign/output/
+demo_words/text_to_sign/*.csv
+paper_render_tmp/
+paper_bw_render_tmp/
