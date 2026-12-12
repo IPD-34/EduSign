@@ -1,0 +1,39 @@
+clips 300 (data\poses, the same sample as results_eval300.txt), signers 11
+baseline: top-1 183/300 = 61.00%, top-5 250/300 = 83.33%
+
+(1) BY HAND COVERAGE (share of frames with at least one non-zero hand), equal-count quartiles
+coverage over all clips: min 0.061, median 0.455, max 1.000
+95% bootstrap intervals over clips (2000 resamples, seed 42) in brackets
+  Q1: coverage 0.061-0.382, 75 clips, top-1 60.00% [49.33, 70.67], top-5 84.00% [75.97, 92.00]
+  Q2: coverage 0.382-0.455, 76 clips, top-1 67.11% [56.58, 77.63], top-5 86.84% [78.95, 93.42]
+  Q3: coverage 0.456-0.538, 74 clips, top-1 56.76% [45.95, 68.92], top-5 83.78% [75.68, 91.89]
+  Q4: coverage 0.539-1.000, 75 clips, top-1 60.00% [48.00, 72.00], top-5 78.67% [69.33, 88.00]
+
+(2) CONDITION B: interpolate all-zero hand frames between detected frames (gap <= 15), before normalisation
+frames filled: 1330 in 209 of 300 clips
+  top-1: baseline 61.00% [55.33, 66.33] | B 59.67% [54.33, 65.00] | difference B - baseline -1.33 points [-4.33, +1.33] (clips gained 8, lost 12)
+  top-5: baseline 83.33% [79.00, 87.67] | B 84.00% [79.67, 88.00] | difference B - baseline +0.67 points [-1.00, +2.33] (clips gained 4, lost 2)
+
+(3) TEMPERATURE SCALING, cross-fitted by signer (fit T on one group of signers, evaluate on the other, swap, pool)
+signer groups: A ['P15', 'P17', 'P22', 'P47', 'P48', 'P9'] (159 clips), B ['P18', 'P35', 'P42', 'P49', 'P6'] (141 clips)
+  fit on group A (NLL minimised): T = 2.0640; evaluated on group B
+  fit on group B (NLL minimised): T = 1.9063; evaluated on group A
+  before (T=1): ECE (15 bins) 0.1973, NLL 2.3416
+  after (cross-fitted): ECE (15 bins) 0.0601, NLL 1.7549
+
+(4) SELECTIVE PREDICTION on the cross-fitted calibrated max probability
+ coverage clips kept    top-1    top-5   (ranked by uncalibrated max prob: top-1, top-5)
+      50%        150   85.33%   96.00%   (87.33%, 95.33%)
+      70%        210   75.24%   92.38%   (76.19%, 91.43%)
+      90%        270   65.19%   86.67%   (65.56%, 86.67%)
+     100%        300   61.00%   83.33%   (61.00%, 83.33%)
+saved D:\College\Projects - Resume\ASL-citizen-code\demo\risk_coverage.png
+
+(5) VERIFIED FLAG from data\round_trip_results.csv
+columns: ['word', 'file', 'split', 'top-1 gloss', 'top-5 glosses', 'top1_hit', 'top5_hit']; rows 163
+verified = the true word is in the recogniser's top-5 for that word's clip. Precision of the flag is taken as: of the flagged clips, the share whose top-1 is also correct (my reading of 'precision').
+  held-out (val+test): 102 clips, verified 85 (83.3%); precision 62/85 = 72.9% [Wilson 62.7, 81.2]; top-1 correct over all 102 clips 60.8%
+  test only: 84 clips, verified 69 (82.1%); precision 49/69 = 71.0% [Wilson 59.4, 80.4]; top-1 correct over all 84 clips 58.3%
+  train (seen in training): 61 clips, verified 61 (100.0%); precision 61/61 = 100.0% [Wilson 94.1, 100.0]; top-1 correct over all 61 clips 100.0%
+verified words 146, unverified words 17
+saved D:\College\Projects - Resume\ASL-citizen-code\demo\verified_dictionary.json
