@@ -1,0 +1,12 @@
+clips: 100 (random, seed 42)
+top-1 match, capture path vs batch: 95/100 = 95.0%
+top-1 correct: capture path 63/100, batch 64/100
+landmarks identical to saved poses: 89/100
+source width 640: match 89/89
+source width 960: match 6/11
+mismatch: true=UNDERWEAR1 batch=UNDERWEAR2 live=HANDSOME4 frames=(80, 80)
+mismatch: true=HATCH1 batch=INNOCENT live=CAPTION frames=(73, 73)
+mismatch: true=MEAN1 batch=CAKE live=KNEEL frames=(79, 79)
+mismatch: true=BUG batch=DOUBT live=BLIND frames=(81, 81)
+mismatch: true=DIP3 batch=DIP3 live=VACATION frames=(52, 52)
+GATE G3: PASS

@@ -1,0 +1,36 @@
+clips: 300  classes: 2731
+
+MODEL (95% bootstrap interval over clips, 2000 resamples, seed 42)
+top-1   61.00%  [55.33, 66.33]  (183/300)
+top-5   83.33%  [79.00, 87.67]  (250/300)
+top-10  91.00%  [87.67, 94.00]  (273/300)
+
+PER PARTICIPANT (top-1)
+P6   clips=33  top-1= 39.39%  (13)
+P9   clips=23  top-1= 60.87%  (14)
+P15  clips=32  top-1= 53.12%  (17)
+P17  clips=18  top-1= 61.11%  (11)
+P18  clips=25  top-1= 72.00%  (18)
+P22  clips=26  top-1= 53.85%  (14)
+P35  clips=27  top-1= 55.56%  (15)
+P42  clips=35  top-1= 60.00%  (21)
+P47  clips=42  top-1= 73.81%  (31)
+P48  clips=18  top-1= 88.89%  (16)
+P49  clips=21  top-1= 61.90%  (13)
+
+CONTROLS (chance: top-1 0.037%, top-5 0.183%, top-10 0.366%)
+(a) labels shuffled, seed 42: top-1 0.00% (0)  top-5 0.00% (0)  top-10 0.00% (0)
+(b) all-zero input: top-1 0.00% (0)  top-5 0.33% (1)  top-10 0.33% (1)
+all-zero input top-5 words: BOW3, KNIGHT1, EXPERT, RIBBONAWARD, TASTE
+
+10 RANDOM CLIPS (seed 42): true word -> model top-5
+JUNIOR               -> JUNIOR, LEAK, NAME, REASON, BOTHER
+PROCESS              -> PROCESS, WRAPUP2, SHOVEL2, TIMETOTIME, HAPPY
+JEWISH               -> SWEET, JEWISH, PEACH1, NAPKIN, WINE
+PROTEST              -> SAIL1, NOTMIND, NOON1, PROTEST, POWER
+DIVE                 -> LICKENVELOPE2, DONUT, STACK2, BUILDING, WEIGHT
+BUT                  -> BUT, ENEMY, ANNOUNCE, DIFFERENT, SNAPSTICK
+PRIORITY             -> PRIORITY, OIL1, HURRICANE, CHIMNEY, CRACKER2
+SMOKING              -> HONEY1, RESTAURANT, SMOKING, WHISTLE1, PINK
+ARREST2              -> APPOINTMENT, FASCINATED, JAR, BITE1, WRISTWATCH2
+EXPLANATION          -> EXPLANATION, HINGE, WAR, MANAGE, SOFTBALL
