@@ -1,0 +1,70 @@
+ENROLMENT PILOT v1: per-clip differences, enrolled minus baseline, in percentage points
+For each clip the difference is averaged over the draws in which it was evaluated; means are over clips.
+95% bootstrap intervals: 2000 resamples, seed 42. CLIPS are resampled, not signers.
+(These means weight each clip equally; the pilot's pooled figures weight each clip-draw equally.)
+
+K = 5: 300 distinct evaluation clips, 2436 clip-draw outcomes
+  pooled outcomes, baseline -> enrolled: top-1 60.67% -> 60.10%, top-5 83.50% -> 83.50%
+  pooled mean difference top-1: -0.60 [-1.36, -0.04]
+  pooled mean difference top-5: -0.03 [-0.38, +0.36]
+  signer  clips   top-1 difference [95% CI]     top-5 difference [95% CI]
+  P6         33   -1.97 [-6.82, +0.91]          +1.21 [+0.00, +3.64]
+  P9         23   -1.35 [-4.27, +0.87]          -1.63 [-4.35, +0.00]
+  P15        32   +0.35 [-0.62, +1.60]          +0.00 [+0.00, +0.00]
+  P17        18   +0.00 [+0.00, +0.00]          -0.62 [-1.85, +0.00]
+  P18        25   -1.00 [-2.50, +0.00]          +0.00 [+0.00, +0.00]
+  P22        26   -1.44 [-4.33, +0.00]          -0.55 [-1.65, +0.00]
+  P35        27   +0.00 [+0.00, +0.00]          +0.41 [+0.00, +1.23]
+  P42        35   -0.95 [-2.86, +0.00]          +0.12 [-0.86, +1.22]
+  P47        42   +0.00 [+0.00, +0.00]          -0.26 [-0.79, +0.00]
+  P48        18   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P49        21   +0.00 [+0.00, +0.00]          +0.48 [+0.00, +1.43]
+  signers by mean top-1 difference: 1 improve, 5 worse, 5 unchanged
+  signers by mean top-5 difference: 4 improve, 4 worse, 3 unchanged
+
+K = 10: 300 distinct evaluation clips, 1881 clip-draw outcomes
+  pooled outcomes, baseline -> enrolled: top-1 60.77% -> 60.34%, top-5 83.79% -> 84.10%
+  pooled mean difference top-1: -0.38 [-1.05, +0.00]
+  pooled mean difference top-5: +0.20 [-0.11, +0.78]
+  signer  clips   top-1 difference [95% CI]     top-5 difference [95% CI]
+  P6         33   -2.60 [-7.79, +0.00]          +2.36 [+0.00, +7.07]
+  P9         23   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P15        32   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P17        18   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P18        25   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P22        26   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P35        27   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P42        35   -0.82 [-2.45, +0.00]          +0.00 [+0.00, +0.00]
+  P47        42   +0.00 [+0.00, +0.00]          -0.40 [-1.19, +0.00]
+  P48        18   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  P49        21   +0.00 [+0.00, +0.00]          +0.00 [+0.00, +0.00]
+  signers by mean top-1 difference: 0 improve, 2 worse, 9 unchanged
+  signers by mean top-5 difference: 1 improve, 1 worse, 9 unchanged
+
+Intervals of zero width because every clip in the group has the same difference: 26
+  K=5 P15 top-5
+  K=5 P17 top-1
+  K=5 P18 top-5
+  K=5 P35 top-1
+  K=5 P47 top-1
+  K=5 P48 top-1
+  K=5 P48 top-5
+  K=5 P49 top-1
+  K=10 P9 top-1
+  K=10 P9 top-5
+  K=10 P15 top-1
+  K=10 P15 top-5
+  K=10 P17 top-1
+  K=10 P17 top-5
+  K=10 P18 top-1
+  K=10 P18 top-5
+  K=10 P22 top-1
+  K=10 P22 top-5
+  K=10 P35 top-1
+  K=10 P35 top-5
+  K=10 P42 top-5
+  K=10 P47 top-1
+  K=10 P48 top-1
+  K=10 P48 top-5
+  K=10 P49 top-1
+  K=10 P49 top-5
