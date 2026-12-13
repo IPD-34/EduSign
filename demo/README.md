@@ -1,0 +1,267 @@
+# demo scripts
+
+Run the commands from the repository root (PowerShell). A command without arguments is for a script that takes none, or whose arguments are all optional.
+
+## Setup and data
+
+**`list_zip.py`**: Lists the remote ASL Citizen zip and downloads only its CSV files (needs internet). Writes `data\zip_names.txt` and `data\csv\`.
+
+```powershell
+.venv\Scripts\python.exe demo\list_zip.py
+```
+
+Takes no arguments.
+
+**`build_gloss_list.py`**: Builds the gloss list from the train CSV. Writes `data\gloss_list.txt`.
+
+```powershell
+.venv\Scripts\python.exe demo\build_gloss_list.py
+```
+
+Takes no arguments.
+
+**`download_test.py`**: Picks 300 test clips (seed 42) and downloads those videos (needs internet). Writes `data\videos_test\` and `data\test_sample.csv`.
+
+```powershell
+.venv\Scripts\python.exe demo\download_test.py
+```
+
+Takes no arguments.
+
+**`extract_poses.py`**: Extracts MediaPipe Holistic landmarks for the sampled clips. Writes `data\poses\`, and `data\pose_stats.csv` when run without `--limit`.
+
+```powershell
+.venv\Scripts\python.exe demo\extract_poses.py --workers 6
+```
+
+Options: `--limit N`, `--workers N` (default 1).
+
+**`pose_report.py`**: Prints checks on the extracted landmarks: shapes, NaN, missing hands.
+
+```powershell
+.venv\Scripts\python.exe demo\pose_report.py
+```
+
+Takes no arguments.
+
+## Model
+
+**`dataset_local.py`**: Local copy of the dataset loader and preprocessing. Run directly, it checks them against the original loader in `ST-GCN\`.
+
+```powershell
+.venv\Scripts\python.exe demo\dataset_local.py
+```
+
+Takes no arguments.
+
+**`model_local.py`**: Builds the ST-GCN and loads the released weights on CPU. Run directly, it prints the loading checks.
+
+```powershell
+.venv\Scripts\python.exe demo\model_local.py
+```
+
+Takes no arguments.
+
+## Evaluation
+
+**`evaluate.py`**: Evaluates the model on the 300 test clips, with two controls. Writes `demo\results_eval300.txt`.
+
+```powershell
+.venv\Scripts\python.exe demo\evaluate.py
+```
+
+Takes no arguments.
+
+**`gate_g3.py`**: Gate G3: runs 100 clips through the live capture path and compares top-1 with the batch run (6 worker processes). Writes `demo\results_gate_g3.txt`.
+
+```powershell
+.venv\Scripts\python.exe demo\gate_g3.py
+```
+
+Takes no arguments.
+
+**`test_crop.py`**: Runs 20 clips padded to 16:9 through the live capture path (4 worker processes). Prints only.
+
+```powershell
+.venv\Scripts\python.exe demo\test_crop.py
+```
+
+Takes no arguments.
+
+**`smoke_test.py`**: Offline checks with no window: replay logic, cold-start times, edge cases. Prints only.
+
+```powershell
+.venv\Scripts\python.exe demo\smoke_test.py
+```
+
+Takes no arguments.
+
+**`calibrate.py`**: Fits temperature, minimum hand coverage and confidence threshold on the 300 test clips (in-sample). **Overwrites** `demo\calibration.json`.
+
+```powershell
+.venv\Scripts\python.exe demo\calibrate.py
+```
+
+Takes no arguments.
+
+**`reliability_eval.py`**: Hand coverage, gap interpolation, temperature scaling, selective prediction, verified flag. **Overwrites** `demo\results_reliability.txt`, `demo\risk_coverage.png`, `demo\verified_dictionary.json`.
+
+```powershell
+.venv\Scripts\python.exe demo\reliability_eval.py
+```
+
+Takes no arguments. Long run.
+
+## Live use
+
+**`camera_probe.py`**: Probes cameras 0 to 2 (resolution, fps, brightness, detection rates). Keeps no image.
+
+```powershell
+.venv\Scripts\python.exe demo\camera_probe.py
+```
+
+Takes no arguments.
+
+**`live.py`**: Webcam sign recognition. SPACE starts and stops a recording, q or Esc quits.
+
+```powershell
+.venv\Scripts\python.exe demo\live.py
+```
+
+Options: `--camera N` (default 0); `--signer NAME --target WORD` (together) append each attempt to `data\g4_log.csv`.
+
+**`live_v2.py`**: Webcam recognition v2 with calibrated confidence from `demo\calibration.json`, if present.
+
+```powershell
+.venv\Scripts\python.exe demo\live_v2.py
+```
+
+Options: `--camera N`, `--signer NAME --target WORD`, `--skeleton-only`, `--quality-gate` (off by default).
+
+**`replay.py`**: Replays one clip of `data\demo_words.csv` with its landmarks and shows the model's answer. q or Esc closes, r replays.
+
+```powershell
+.venv\Scripts\python.exe demo\replay.py 3
+```
+
+`3` is the row number (required, from 1). Option: `--skeleton-only`.
+
+**`make_demo_words.py`**: Lists the clips whose top-1 was correct, most confident first. Writes `data\demo_words.csv`.
+
+```powershell
+.venv\Scripts\python.exe demo\make_demo_words.py
+```
+
+Takes no arguments.
+
+**`make_g4_candidates.py`**: Picks 40 short, well-tracked words. Writes `data\g4_candidates.csv`.
+
+```powershell
+.venv\Scripts\python.exe demo\make_g4_candidates.py
+```
+
+Takes no arguments.
+
+**`g4_summary.py`**: Top-1 and top-5 counts, rates and Wilson intervals from the G4 log. Prints only.
+
+```powershell
+.venv\Scripts\python.exe demo\g4_summary.py
+```
+
+Optional argument: path to a log (default `data\g4_log.csv`).
+
+## Round trips
+
+**`round_trip.py`**: Runs the reference landmarks in `data\manasi_landmarks\` through the model. Writes `data\round_trip_results.csv`.
+
+```powershell
+.venv\Scripts\python.exe demo\round_trip.py
+```
+
+Takes no arguments.
+
+**`round_trip_full.py`**: Full ranking behind the round trip, with self-checks. Writes `data\round_trip_full.csv`.
+
+```powershell
+.venv\Scripts\python.exe demo\round_trip_full.py
+```
+
+Takes no arguments.
+
+**`round_trip_manasi.py`**: Round trip on the clips in `manasi_in\`. Writes `data\round_trip_manasi_results.csv` and `demo\verified_dictionary_manasi.json`.
+
+```powershell
+.venv\Scripts\python.exe demo\round_trip_manasi.py
+```
+
+Takes no arguments.
+
+**`rank_candidates.py`**: Ranks the candidate clips in `candidates_in\`. Writes `data\candidates_ranked.csv`.
+
+```powershell
+.venv\Scripts\python.exe demo\rank_candidates.py
+```
+
+Takes no arguments.
+
+## Enrolment pilot
+
+**`enrol_features.py`**: Saves encoder features and logits of the 300 clips, with self-checks. Writes `data\features_eval300.npz`.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_features.py
+```
+
+Takes no arguments.
+
+**`enrol_pilot.py`**: Per-signer correction of the features, encoder and FC layer frozen. Writes `demo\results_enrol_pilot_v1.txt`.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_pilot.py
+```
+
+Takes no arguments. Long run.
+
+**`enrol_stats.py`**: Per-clip differences and bootstrap intervals for the pilot. Writes `demo\results_enrol_pilot_stats.txt` and `data\enrol_pilot_perclip.npz` (an existing one is not overwritten).
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_stats.py
+```
+
+Takes no arguments. Long run; resumes if interrupted.
+
+## What must exist beforehand
+
+Environment: the virtual environment in `.venv\`, plus the `ST-GCN\` folder (the model code is imported from it).
+
+| Name | Needed by | How it is made |
+|---|---|---|
+| `weights\ASL_citizen_stgcn_weights.pt` | anything that runs the model | downloaded from the ASL-citizen-code releases page |
+| `data\csv\train.csv`, `val.csv`, `test.csv` (ASL Citizen CSVs) | gloss list, dataset loader, round trips | `list_zip.py` |
+| `data\zip_names.txt` | `download_test.py` | `list_zip.py` |
+| `data\gloss_list.txt` | anything that runs the model | `build_gloss_list.py` |
+| `data\videos_test\`, `data\test_sample.csv` | extraction, evaluation, replay | `download_test.py` |
+| `data\poses\` | evaluation, calibration, features, replay | `extract_poses.py` |
+| `data\pose_stats.csv` | `pose_report.py` | `extract_poses.py` |
+| `data\demo_words.csv` | `replay.py`, `smoke_test.py`, `make_g4_candidates.py` | `make_demo_words.py` |
+| `data\manasi_landmarks\` with `manifest.csv` | `round_trip.py`, `round_trip_full.py` | supplied from outside these scripts |
+| `data\round_trip_results.csv` | `reliability_eval.py`, `round_trip_full.py` | `round_trip.py` |
+| `demo\calibration.json` | `round_trip_full.py`, `round_trip_manasi.py`, `rank_candidates.py`; optional for `live_v2.py` | `calibrate.py` |
+| `manasi_in\` with `sign_index.csv` | `round_trip_manasi.py` | supplied from outside these scripts |
+| `candidates_in\` with one CSV | `rank_candidates.py` | supplied from outside these scripts |
+| `data\features_eval300.npz` | `enrol_pilot.py`, `enrol_stats.py` | `enrol_features.py` |
+| `demo\results_enrol_pilot_v1.txt` | `enrol_stats.py` | `enrol_pilot.py` |
+
+`manasi_in\` and `candidates_in\` were not present when this file was written.
+
+## Not included on purpose
+
+ASL Citizen videos, landmarks, weights, result CSVs, verified dictionary JSONs.
+
+## Licence note
+
+ASL Citizen use is non-commercial research only. The data and modifications must not be distributed or hosted for others. This repo is private and must stay so. The ST-GCN code is from Microsoft's MIT-licensed repo (`LICENSE` is kept).
+
+## Not for sharing
+
+Never commit data, weights, clips, landmarks, `client_secret` or `.env` files.
