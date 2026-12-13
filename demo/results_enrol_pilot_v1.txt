@@ -1,0 +1,59 @@
+ENROLMENT PILOT v1 (300 test clips; f' = f*s + b, logits = FC(f')/T; Adam lr 0.01, 100 steps)
+lambda from {0.1, 1, 10} by leave-one-out on the enrolment clips (lowest held-out cross-entropy)
+evaluation = the signer's other clips whose word is not enrolled; 10 draws, seed 42 + draw
+
+K = 0
+signer  clips eval clips base top-1 base top-5  enr top-1  enr top-5
+P6         33       33.0     39.39%     69.70%     39.39%     69.70%
+P9         23       23.0     60.87%     82.61%     60.87%     82.61%
+P15        32       32.0     53.12%     78.12%     53.12%     78.12%
+P17        18       18.0     61.11%     83.33%     61.11%     83.33%
+P18        25       25.0     72.00%     84.00%     72.00%     84.00%
+P22        26       26.0     53.85%     76.92%     53.85%     76.92%
+P35        27       27.0     55.56%     74.07%     55.56%     74.07%
+P42        35       35.0     60.00%     82.86%     60.00%     82.86%
+P47        42       42.0     73.81%    100.00%     73.81%    100.00%
+P48        18       18.0     88.89%    100.00%     88.89%    100.00%
+P49        21       21.0     61.90%     85.71%     61.90%     85.71%
+POOLED               300     61.00%     83.33%     61.00%     83.33%
+pooled over all evaluated clips of all draws; enrolled - baseline: top-1 +0.00 points, top-5 +0.00 points
+skipped signers: none
+
+K = 5
+signer  clips eval clips base top-1 base top-5  enr top-1  enr top-5
+P6         33       28.0     39.29%     70.36%     37.50%     71.79%
+P9         23       17.4     58.63%     81.60%     57.48%     79.93%
+P15        32       27.0     54.44%     80.00%     54.81%     80.00%
+P17        18       13.0     61.54%     82.31%     61.54%     81.54%
+P18        25       20.0     71.00%     82.50%     70.00%     82.50%
+P22        26       21.0     53.33%     77.62%     51.90%     77.14%
+P35        27       22.0     52.73%     74.09%     52.73%     74.55%
+P42        35       30.0     60.67%     84.33%     59.67%     84.33%
+P47        42       36.2     75.14%    100.00%     75.14%     99.73%
+P48        18       13.0     89.23%    100.00%     89.23%    100.00%
+P49        21       16.0     61.88%     85.00%     61.88%     85.62%
+POOLED              2436     60.67%     83.50%     60.10%     83.50%
+pooled over all evaluated clips of all draws; enrolled - baseline: top-1 -0.57 points, top-5 +0.00 points
+chosen lambda counts: 0.1: 42, 1: 5, 10: 63
+skipped signers: none
+
+K = 10
+signer  clips eval clips base top-1 base top-5  enr top-1  enr top-5
+P6         33       23.0     38.70%     70.00%     36.09%     73.04%
+P9         23       12.2     58.97%     81.22%     58.97%     81.22%
+P15        32       22.0     55.00%     80.45%     55.00%     80.45%
+P17        18        8.0     61.25%     85.00%     61.25%     85.00%
+P18        25       15.0     74.67%     84.67%     74.67%     84.67%
+P22        26       16.0     53.75%     78.12%     53.75%     78.12%
+P35        27       17.0     52.94%     73.53%     52.94%     73.53%
+P42        35       25.0     59.60%     84.40%     58.80%     84.40%
+P47        42       30.9     76.06%    100.00%     76.06%     99.69%
+P48        18        8.0     90.00%    100.00%     90.00%    100.00%
+P49        21       11.0     61.82%     85.45%     61.82%     85.45%
+POOLED              1881     60.77%     83.79%     60.34%     84.10%
+pooled over all evaluated clips of all draws; enrolled - baseline: top-1 -0.43 points, top-5 +0.32 points
+chosen lambda counts: 0.1: 8, 1: 1, 10: 101
+skipped signers: none
+
+PASS  K = 0 path equals the baseline from the saved logits (top-1 and top-5, clip by clip, on all 231 evaluation sets)
+PASS  no enrolled word in any of the 231 evaluation sets (assert); FC weights unchanged (assert)
