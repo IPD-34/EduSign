@@ -1,0 +1,35 @@
+CALIBRATION REFIT ON VALIDATION SIGNERS
+
+clips per signer: P5 199, P12 199, P13 2, P21 200, P26 200, P39 200
+N = 1000
+val top-1 660/1000 = 66.00%, top-5 887/1000 = 88.70%
+
+                old (calibration.json)    new (calibration_val.json)
+temperature     1.9847993508825934        1.9432105288925263
+min_coverage    0.382                     0.453
+conf_threshold  0.3685571024228167        0.4862870460167455
+
+ECE, 15 bins          before (T=1)   after (val-fitted T)   at the old T
+val clips (fit set)   0.1812         0.0542                 0.0615
+300 test clips        0.1973         0.0380                 0.0464
+The 300-clip row with the val-fitted T is the out-of-sample number. The old T was fitted on those
+300 clips, so its figure there is in-sample.
+
+PASS  N = 1000
+PASS  exactly 6 signers, all in the val split, none in train or test
+PASS  0 overlap with the 300 test clips
+PASS  no duplicate clip IDs
+PASS  x shape is (2, 128, 27) for every clip
+PASS  the fit reproduces calibration.json on the 300 test clips (same method)
+PASS  top-1 on the 300 test clips unchanged by T: 183 at T=1, 183 at the new T
+PASS  fitted T between 0.5 and 5
+PASS  fields equal calibration.json's
+PASS  running twice gives the same JSON hash
+
+SHA256
+  3493cee76ccc63266811d03e042eeced7d2502a9ce046836c4b6dbd608e0c418  data\calibration_val.json
+  e2df20d73e5cacf6921ae6ed3fa72767cf973f8de5d975b0246f4b0c1c0bf5c2  data\val_calib\sample.csv
+  57a4ed32c2511e2a059c9478d098fe0cae4e0bf727d0539f1939a5befce9441e  data\val_calib\poses (all 1000 files, combined)
+  3cb727d144bf9f2521f1e206cbda38553bc988712fa52fde549e3b83f67d2476  data\val_calib\videos (all 1000 files, combined)
+  07219f2ab6cb1537ede4e96dffa785bef4ecb860d9c0028cd7a6670ca018ffc5  demo\extract_val_calib.py
+  494e1f52f8f60dcdf2f57777f512267537c9500c3e86386c100e69e723410db6  demo\calibrate_val.py
