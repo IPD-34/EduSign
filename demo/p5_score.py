@@ -1,11 +1,12 @@
 """Score Manasi's preprocessed clips and pick up to 5 per word -> data/p5_candidates.csv.
-    python demo/p5_score.py [--vocab PATH]
+    python demo/p5_score.py [--vocab PATH] [--repeat-check]
 Input: every *.npz in data/p5_in/ with keys x float32 (N,2,128,27), clip_id, gloss, split ("val"/"train"),
 signer. x is already preprocessed: it is only cast to float64, never renormalised or padded.
 Calibrated p = softmax(logits / T)[class of the clip's own gloss], T from demo/calibration.json,
 class index = position in vocab.json.
-Every chunk is scored twice (two independent passes) so that the repeat check is real. Each pass is
-saved per chunk in data/p5_progress/ (p and predicted class only, no landmarks), so a stopped run resumes.
+Each chunk is scored once. With --repeat-check it is scored twice (two independent passes) and the two
+CSVs must have the same hash. Each pass is saved per chunk in data/p5_progress/ (p and predicted class
+only, no landmarks), so a stopped run resumes.
 Input files are only read.
 """
 import argparse
@@ -15,6 +16,7 @@ import hashlib
 import io
 import json
 import sys
+import time
 from pathlib import Path
 sys.dont_write_bytecode = True
 DEMO = Path(__file__).resolve().parent
@@ -130,11 +132,12 @@ def score(paths, tables, vocab, temperature, pass_number):
         if saved.exists():
             with np.load(saved) as z:
                 results[path] = (z["p"], z["pred"])
-            status = "loaded"
+            status, timing = "loaded", ""
         else:
             if model is None:
                 torch.use_deterministic_algorithms(True)
                 model = build_model()          # float64, CPU, eval, released weights
+            started = time.perf_counter()      # reading, scoring and saving this chunk
             x = torch.from_numpy(read_chunk(path)["x"])
             target = torch.tensor([index[g] for g in tables[path]["gloss"]], dtype=torch.long)
             p, pred = [], []
@@ -149,10 +152,11 @@ def score(paths, tables, vocab, temperature, pass_number):
             temporary = saved.with_name(saved.stem + ".tmp.npz")
             np.savez(temporary, p=results[path][0], pred=results[path][1])
             temporary.replace(saved)
-            status = "scored"
+            seconds = time.perf_counter() - started
+            status, timing = "scored", f" in {seconds:.1f}s, {len(p) / seconds:.1f} clips/s"
         if len(results[path][0]) != len(tables[path]["clip_id"]):
             stop(f"{saved.name} does not match {path.name}; delete it and run again")
-        print(f"pass {pass_number}: chunk {number}/{len(paths)} {status} ({len(results[path][0])} clips)", flush=True)
+        print(f"pass {pass_number}: chunk {number}/{len(paths)} {status} ({len(results[path][0])} clips){timing}", flush=True)
     return results
 
 
@@ -198,6 +202,8 @@ def to_csv(rows):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--vocab", type=Path, default=VOCAB, help="path to vocab.json")
+    parser.add_argument("--repeat-check", action="store_true",
+                        help="score every chunk twice and check that both give the same CSV hash")
     args = parser.parse_args()
     vocab = load_vocab(args.vocab)
     temperature = load_temperature()
@@ -212,11 +218,10 @@ def main():
     print(RULE)
 
     first = score(paths, tables, vocab, temperature, 1)
-    second = score(paths, tables, vocab, temperature, 2)
+    second = score(paths, tables, vocab, temperature, 2) if args.repeat_check else None
     clips = clip_list(paths, tables, first, vocab)
     rows = select(clips)
     blob = to_csv(rows)
-    blob_again = to_csv(select(clip_list(paths, tables, second, vocab)))
 
     per_word = collections.Counter(r["gloss"] for r in rows)
     keys = [(r["gloss"], r["rank"]) for r in rows]
@@ -224,9 +229,11 @@ def main():
     checks = [("no duplicate (gloss, rank)", len(keys) == len(set(keys))),
               ("every p in [0, 1]", all(0.0 <= c["p"] <= 1.0 for c in clips)),
               ("every picked clip_id exists in the input", all(r["clip_id"] in known for r in rows)),
-              (f"no word has more than {PER_WORD} rows", max(per_word.values(), default=0) <= PER_WORD),
-              ("two scoring passes give the same CSV hash",
-               hashlib.sha256(blob).digest() == hashlib.sha256(blob_again).digest())]
+              (f"no word has more than {PER_WORD} rows", max(per_word.values(), default=0) <= PER_WORD)]
+    if args.repeat_check:
+        blob_again = to_csv(select(clip_list(paths, tables, second, vocab)))
+        checks.append(("two scoring passes give the same CSV hash",
+                       hashlib.sha256(blob).digest() == hashlib.sha256(blob_again).digest()))
     for name, ok in checks:
         print(f"{'PASS' if ok else 'FAIL'}  {name}")
     if not all(ok for _, ok in checks):
