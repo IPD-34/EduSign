@@ -1,0 +1,119 @@
+G2: SPLIT-CONFORMAL WORD SETS ON UNSEEN SIGNERS
+
+calibration: 1,000 val clips, signers P5, P12, P13, P21, P26, P39
+test: 1,500 clips, signers P15, P17, P35, P48, P49 (not used for T or the quantiles)
+T = 1.9432105288925263 from calibration_val.json; p = softmax(logits / T)
+
+TABLE 1: SCORE 1 (s = 1 - p[true class]); this is the score the G2 decision uses
+
+alpha = 0.05: n = 1000, k = ceil((n+1)(1-alpha)) = 951, quantile level k/n = 0.9510, q = 0.995633
+empty sets: 0 of 1500 (pure rule: empty sets allowed; the last two columns force the top-1 class into them)
+signer   clips  coverage              95% CI  mean size  median  size 1  size<=5  empty  forced cov forced size
+P15        300    86.33%    [81.98, 89.76] W       7.06     5.0   14.0%    55.3%      0      86.33%        7.06
+P17        300    85.33%    [80.88, 88.89] W      13.93    11.0    6.0%    30.3%      0      85.33%       13.93
+P35        300    95.67%    [92.73, 97.45] W       8.68     7.0   10.0%    43.3%      0      95.67%        8.68
+P48        300    95.33%    [92.32, 97.20] W      11.11     9.0    7.0%    33.7%      0      95.33%       11.11
+P49        300    91.00%    [87.22, 93.74] W      15.02    12.0    3.0%    25.0%      0      91.00%       15.02
+pooled    1500    90.73%    [89.33, 92.20] b      11.16     8.0    8.0%    37.5%      0      90.73%       11.16
+per-signer minimum coverage: 85.33% (P17)
+pooled mean set size 95% bootstrap interval: [10.66, 11.66]
+
+alpha = 0.10: n = 1000, k = ceil((n+1)(1-alpha)) = 901, quantile level k/n = 0.9010, q = 0.980083
+empty sets: 0 of 1500 (pure rule: empty sets allowed; the last two columns force the top-1 class into them)
+signer   clips  coverage              95% CI  mean size  median  size 1  size<=5  empty  forced cov forced size
+P15        300    80.33%    [75.46, 84.44] W       3.33     3.0   27.3%    80.7%      0      80.33%        3.33
+P17        300    75.00%    [69.80, 79.56] W       5.16     4.0   17.0%    58.0%      0      75.00%        5.16
+P35        300    93.00%    [89.54, 95.38] W       3.59     3.0   23.7%    80.0%      0      93.00%        3.59
+P48        300    89.33%    [85.33, 92.34] W       4.34     4.0   16.3%    70.7%      0      89.33%        4.34
+P49        300    83.33%    [78.70, 87.12] W       5.02     4.0   16.0%    59.3%      0      83.33%        5.02
+pooled    1500    84.20%    [82.27, 86.07] b       4.29     3.0   20.1%    69.7%      0      84.20%        4.29
+per-signer minimum coverage: 75.00% (P17)
+pooled mean set size 95% bootstrap interval: [4.13, 4.44]
+
+alpha = 0.20: n = 1000, k = ceil((n+1)(1-alpha)) = 801, quantile level k/n = 0.8010, q = 0.904640
+empty sets: 9 of 1500 (pure rule: empty sets allowed; the last two columns force the top-1 class into them)
+signer   clips  coverage              95% CI  mean size  median  size 1  size<=5  empty  forced cov forced size
+P15        300    70.67%    [65.28, 75.53] W       1.66     1.0   53.7%   100.0%      0      70.67%        1.66
+P17        300    63.33%    [57.74, 68.59] W       1.75     2.0   45.7%   100.0%      3      63.33%        1.76
+P35        300    81.67%    [76.90, 85.64] W       1.59     1.0   53.7%   100.0%      0      81.67%        1.59
+P48        300    76.67%    [71.56, 81.10] W       1.75     2.0   48.7%   100.0%      0      76.67%        1.75
+P49        300    67.67%    [62.18, 72.71] W       1.74     2.0   43.7%   100.0%      6      67.67%        1.76
+pooled    1500    72.00%    [69.80, 74.20] b       1.70     2.0   49.1%   100.0%      9      72.00%        1.70
+per-signer minimum coverage: 63.33% (P17)
+pooled mean set size 95% bootstrap interval: [1.66, 1.74]
+
+CI column: W = Wilson 95% (per signer), b = bootstrap 95% (2000 resamples, seed 42, clips resampled, not signers; pooled).
+
+TABLE 2: ADAPTIVE SCORE (cumulative probability, no randomisation); for comparing set sizes only
+
+alpha = 0.05: n = 1000, k = ceil((n+1)(1-alpha)) = 951, quantile level k/n = 0.9510, q = 0.996438
+empty sets: 0 of 1500 (pure rule: empty sets allowed; the last two columns force the top-1 class into them)
+signer   clips  coverage              95% CI  mean size  median  size 1  size<=5  empty  forced cov forced size
+P15        300    90.33%    [86.46, 93.18] W      49.77    21.0    9.3%    25.0%      0      90.33%       49.77
+P17        300    97.00%    [94.40, 98.41] W     168.73   102.0    2.7%    10.0%      0      97.00%      168.73
+P35        300    99.00%    [97.10, 99.66] W      77.68    40.0    4.0%    13.3%      0      99.00%       77.68
+P48        300    99.33%    [97.60, 99.82] W     126.40    75.5    4.0%    11.3%      0      99.33%      126.40
+P49        300    99.33%    [97.60, 99.82] W     246.40   110.5    2.0%     6.0%      0      99.33%      246.40
+pooled    1500    97.00%    [96.13, 97.80] b     133.80    56.0    4.4%    13.1%      0      97.00%      133.80
+per-signer minimum coverage: 90.33% (P15)
+pooled mean set size 95% bootstrap interval: [123.62, 144.70]
+
+alpha = 0.10: n = 1000, k = ceil((n+1)(1-alpha)) = 901, quantile level k/n = 0.9010, q = 0.990473
+empty sets: 0 of 1500 (pure rule: empty sets allowed; the last two columns force the top-1 class into them)
+signer   clips  coverage              95% CI  mean size  median  size 1  size<=5  empty  forced cov forced size
+P15        300    89.00%    [84.95, 92.06] W      28.32    10.0   14.0%    39.7%      0      89.00%       28.32
+P17        300    96.00%    [93.14, 97.70] W     104.53    56.0    6.0%    19.3%      0      96.00%      104.53
+P35        300    98.00%    [95.71, 99.08] W      42.81    19.0    9.0%    23.7%      0      98.00%       42.81
+P48        300    98.67%    [96.62, 99.48] W      73.90    39.5    6.3%    17.7%      0      98.67%       73.90
+P49        300    99.00%    [97.10, 99.66] W     161.73    62.0    3.0%    10.3%      0      99.00%      161.73
+pooled    1500    96.13%    [95.13, 97.07] b      82.26    28.0    7.7%    22.1%      0      96.13%       82.26
+per-signer minimum coverage: 89.00% (P15)
+pooled mean set size 95% bootstrap interval: [75.07, 89.93]
+
+alpha = 0.20: n = 1000, k = ceil((n+1)(1-alpha)) = 801, quantile level k/n = 0.8010, q = 0.970904
+empty sets: 0 of 1500 (pure rule: empty sets allowed; the last two columns force the top-1 class into them)
+signer   clips  coverage              95% CI  mean size  median  size 1  size<=5  empty  forced cov forced size
+P15        300    85.67%    [81.25, 89.18] W      13.29     4.0   22.3%    55.7%      0      85.67%       13.29
+P17        300    91.00%    [87.22, 93.74] W      52.06    24.5   12.0%    29.7%      0      91.00%       52.06
+P35        300    97.33%    [94.83, 98.64] W      19.16     7.0   16.3%    44.7%      0      97.33%       19.16
+P48        300    97.67%    [95.26, 98.87] W      34.15    15.0   11.3%    30.0%      0      97.67%       34.15
+P49        300    97.33%    [94.83, 98.64] W      87.41    26.5    7.3%    22.0%      0      97.33%       87.41
+pooled    1500    93.80%    [92.53, 95.07] b      41.22    11.0   13.9%    36.4%      0      93.80%       41.22
+per-signer minimum coverage: 85.67% (P15)
+pooled mean set size 95% bootstrap interval: [37.03, 45.81]
+
+CI column: W = Wilson 95% (per signer), b = bootstrap 95% (2000 resamples, seed 42, clips resampled, not signers; pooled).
+
+EMPTY SETS (pure rule), out of 1,500 test clips
+  alpha 0.05: score 1 0, score 2 0
+  alpha 0.10: score 1 0, score 2 0
+  alpha 0.20: score 1 9, score 2 0
+
+G2 DECISION (rule fixed in advance; score 1, pure rule, alpha = 0.10, empty sets there: 0)
+  FAIL  conformal: pooled coverage at alpha = 0.10 >= 88%: 84.20%
+  PASS  conformal: mean set size at alpha = 0.10 <= 10: 4.29
+  CONFORMAL CONDITION FAILS
+  ECE on the 300 test clips, 15 bins: without scaling 0.1973, with T = 1.9432105288925263 0.0380; cut 80.8%
+  PASS  ECE cut >= 50%: 80.8%
+
+PASS  calibration set is 1,000 clips from 6 signers, test set 1,500 clips from 5 signers
+PASS  no clip_id is in both the calibration and the test set
+PASS  no test signer appears among the calibration signers
+PASS  test top-1 905/1500 = the 905/1500 of the baseline file
+PASS  score 1, top-1 forced into empty sets: every set contains the top-1 class (all alphas, all 1,500 clips)
+PASS  score 2, top-1 forced into empty sets: every set contains the top-1 class (all alphas, all 1,500 clips)
+PASS  forced version: coverage at 0.05 >= 0.10 >= 0.20, pooled
+PASS  score 1: coverage at 0.05 >= 0.10 >= 0.20, pooled and per signer
+PASS  score 2: coverage at 0.05 >= 0.10 >= 0.20, pooled and per signer
+PASS  ECE: the 300 clips' top-1 is 183/300 as in calibrate_val.py
+
+SHA256
+  d5a605a975a8110205511b6d2c840e80a41b1b534cfa6197b9ff104a1d0c219b  data\features_val_calib.npz
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  3493cee76ccc63266811d03e042eeced7d2502a9ce046836c4b6dbd608e0c418  data\calibration_val.json
+  6e359087b5e6811ceee4a0383b80bf508570d96ccbf5bac0a6767582a1913bdf  data\features_eval300.npz
+  585d893cfa7c994b62cb6bd102b268e6ac71b2bd586d7c6c73f2dde200080a83  demo\val_logits.py
+  96fdaa34d6e4a9b30d997b009fb6b5c4969bd18580dd33dcc264d463ce876160  demo\conformal_g2.py
+  494e1f52f8f60dcdf2f57777f512267537c9500c3e86386c100e69e723410db6  demo\calibrate_val.py
+  52c860685acd7ec6cdb3e308d3a4e288bc06d6093692f5344f00bf9bb53b9bf6  demo\enrol_features_test_signers.py
+  1a7b1efcae86e4abafe3287350c7799c1e24f77be2a73b5e86bd98d49a3a6028  demo\reliability_eval.py

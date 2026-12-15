@@ -274,6 +274,34 @@ Outputs: `data\calibration_val.json` and `demo\results_val_calibration.txt` (the
 
 Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`.
 
+**`val_logits.py`**: Computes the logits of the 1,000 validation-signer clips of `calibrate_val.py` (released weights, CPU, float64, batches of 50, the code path of `enrol_features_test_signers.py`). Nothing is scaled. Checks that top-1 is 660 of 1,000. Run it twice: the second run checks that the saved file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\val_logits.py
+```
+
+Options: `--vocab PATH` (default: `vocab.json` in your Downloads folder; its SHA256 must be `e51cd6905f751676d843a4b7b040194c24675df7301aaa0d2c832157839d09db`).
+
+Inputs: `data\val_calib\sample.csv`, the landmarks in `data\val_calib\poses\`, `data\csv\val.csv`, `vocab.json`.
+
+Output: `data\features_val_calib` (npz format; keys `logits`, `true_idx`, `clip_id`, `signer`, in the order of `sample.csv`). These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`, `enrol_features_test_signers.py`.
+
+**`conformal_g2.py`**: G2: split-conformal word sets. The quantile is taken on the 1,000 validation-signer clips, with p = softmax(logits / T) and T from `data\calibration_val.json`; coverage and set size are measured on the 1,500 test-signer clips, which are never used for T or the quantile. Score 1 is `1 - p[true class]` (the decision uses it); the adaptive cumulative-probability score is only for comparing set sizes. Alpha 0.05, 0.10, 0.20; per signer (Wilson interval) and pooled (bootstrap over clips); empty sets are counted, and a second set of columns forces the top-1 class into them. Prints the G2 decision and the ECE condition. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\conformal_g2.py
+```
+
+Options: none.
+
+Inputs: `data\features_val_calib` and `data\features_test_signers` (npz format), `data\calibration_val.json`, `data\features_eval300` (for the ECE condition).
+
+Output: `demo\results_conformal_g2.txt`.
+
+Imports from `demo\`: `calibrate_val.py`, `enrol_features_test_signers.py`, `reliability_eval.py`, `dataset_local.py`.
+
 ## Test-signer clips and candidate scoring
 
 **`extract_test_signers.py`**: Downloads 1,500 clips and extracts their landmarks: 300 for each of the 5 test signers with the most clips (ties: smaller Participant ID), random with seed 42, no gloss twice for one signer, none of the 300 clips of `data\test_sample.csv` (needs internet). Resumable per clip. Nothing is scored.
