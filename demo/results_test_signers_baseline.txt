@@ -1,0 +1,26 @@
+BASELINE OF THE 1,500 TEST-SIGNER CLIPS (no scaling, no calibration)
+
+N = 1500
+feats (1500, 256) float64, logits (1500, 2731) float64, true_idx (1500,) int64
+
+signer   clips             top-1             top-5
+P15        300    177/300 59.00%    241/300 80.33%
+P17        300    163/300 54.33%    216/300 72.00%
+P35        300    213/300 71.00%    278/300 92.67%
+P48        300    188/300 62.67%    262/300 87.33%
+P49        300    164/300 54.67%    234/300 78.00%
+pooled    1500   905/1500 60.33%  1231/1500 82.07%
+
+PASS  index rows = 1500, 5 signers with 300 each
+PASS  signer and gloss of every index row equal test.csv's (all in the test split)
+PASS  every gloss in vocab.json, and class_index equals its position there
+PASS  x shape is (2, 128, 27) for every clip
+PASS  N = 1500; feats (1500, 256), logits (1500, 2731)
+PASS  order of clip_id and signer matches the index CSV
+PASS  no NaN or inf in feats and logits
+PASS  classifier applied to the saved features (in the batches of the forward pass) reproduces the saved logits: max abs diff 0
+PASS  running twice gives the same npz hash
+
+SHA256
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  52c860685acd7ec6cdb3e308d3a4e288bc06d6093692f5344f00bf9bb53b9bf6  demo\enrol_features_test_signers.py
