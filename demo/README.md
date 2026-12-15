@@ -230,6 +230,76 @@ Takes no arguments. Long run.
 
 Takes no arguments. Long run; resumes if interrupted.
 
+## Validation calibration
+
+**`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
+
+```powershell
+.venv\Scripts\python.exe demo\extract_val_calib.py
+```
+
+Takes no arguments.
+
+Inputs: `data\csv\train.csv`, `val.csv`, `test.csv`, and `data\test_sample.csv`.
+
+Outputs: `data\val_calib\videos\`, `data\val_calib\poses\`, `data\val_calib\sample.csv`. These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `download_test.py`, `extract_poses.py`.
+
+**`calibrate_val.py`**: Refits temperature, `min_coverage` and `conf_threshold` with `calibrate.py`'s method on the 1,000 validation-signer clips, then scores the 300 test clips with the result (model on CPU, float64). Run it twice: the second run checks that the JSON hash is the same and writes the results file.
+
+```powershell
+.venv\Scripts\python.exe demo\calibrate_val.py
+```
+
+Takes no arguments.
+
+Inputs: `data\val_calib\` (reads its `sample.csv`, `poses\` and `videos\`; that folder stays local and is never committed, because it derives from participants' faces), `data\csv\`, the saved features of the 300 test clips (`data\features_eval300`, npz format), `data\poses\`, and `demo\calibration.json` (read only).
+
+Outputs: `data\calibration_val.json` and `demo\results_val_calibration.txt` (the second run only). It does not overwrite `demo\calibration.json`.
+
+Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`.
+
+## Test-signer clips and candidate scoring
+
+**`extract_test_signers.py`**: Downloads 1,500 clips and extracts their landmarks: 300 for each of the 5 test signers with the most clips (ties: smaller Participant ID), random with seed 42, no gloss twice for one signer, none of the 300 clips of `data\test_sample.csv` (needs internet). Resumable per clip. Nothing is scored.
+
+```powershell
+.venv\Scripts\python.exe demo\extract_test_signers.py
+```
+
+Options: `--vocab PATH` (default: `vocab.json` in your Downloads folder; its SHA256 must be `e51cd6905f751676d843a4b7b040194c24675df7301aaa0d2c832157839d09db`).
+
+Inputs: `data\csv\test.csv`, `data\test_sample.csv`, `vocab.json`.
+
+Outputs: `data\test_signers\videos\`, `data\test_signers\poses\`, and `data\test_signers_index.csv` (columns `clip_id`, `signer`, `gloss`, `class_index`; written only if the self-checks pass). These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `download_test.py`, `extract_val_calib.py`, `dataset_local.py`.
+
+**`p5_score.py`**: Scores the preprocessed clips in `data\p5_in\` and picks up to 5 clips per word. The calibrated probability is that of the clip's own word, using the temperature in `demo\calibration.json`. Prints seconds and clips per second for each scored chunk.
+
+```powershell
+.venv\Scripts\python.exe demo\p5_score.py
+```
+
+Options: `--vocab PATH` (default: `vocab.json` in your Downloads folder; its SHA256 is checked), `--repeat-check` (off by default; with it every chunk is scored twice and the two CSVs must have the same hash).
+
+Inputs: the npz chunk files in `data\p5_in\` (keys `x`, `clip_id`, `gloss`, `split`, `signer`), `vocab.json`, `demo\calibration.json`, the released weights, and `data\gloss_list.txt` (must equal `vocab.json`).
+
+Outputs: `data\p5_candidates.csv` (columns `gloss`, `rank`, `clip_id`, `p`, `split`, `signer`; no landmarks) and `data\p5_progress\` (per-chunk probabilities and predicted classes, so a stopped run resumes). These stay local and are never committed, because they derive from participants' faces. The chunk files in `data\p5_in\` are only read.
+
+Imports from `demo\`: `model_local.py` (when it scores).
+
+Selection rule, as the script prints it:
+
+```text
+SELECTION RULE (per word, up to 5 clips):
+  1. val clips by p descending, then train clips by p descending (ties: clip_id), taking only signers
+     not yet picked for this word.
+  2. If still under 5, fill in the same order, now allowing repeat signers.
+  A word with fewer than 5 clips keeps what exists. rank = order of picking.
+```
+
 ## What must exist beforehand
 
 Environment: the virtual environment in `.venv\`, plus the `ST-GCN\` folder (the model code is imported from it).
