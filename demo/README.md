@@ -244,6 +244,84 @@ Outputs: `demo\results_enrol_g1.txt`, the per-clip results (`data\enrol_g1_percl
 
 Imports from `demo\`: `enrol_pilot.py`, `enrol_features_test_signers.py`, `reliability_eval.py`.
 
+**`enrol_sweep.py`**: EXPLORATORY, POST-HOC fixed-lambda sweep of the enrolment method; the G1 verdict is not affected. Uses `enrol_pilot.py`'s `fit`, `apply` and `enrolment` as they are, with no leave-one-out lambda selection: every fixed lambda in 0.1, 1, 10, 100, 1000 for K in 10, 20, 40, 80, 10 draws each, on the 5 test signers. The word rule and the evaluation set are those of `enrol_g1.py`. Prints, per K and lambda, the per-signer and pooled top-1 and top-5 differences (enrolled minus baseline, percentage points) with 95% bootstrap intervals over clips, and two summary tables. There is no pass/fail decision. It takes about 45 minutes. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_sweep.py
+```
+
+Options: none.
+
+Inputs: `data\features_test_signers` (npz format) and the released weights.
+
+Output: `demo\results_enrol_sweep.txt`.
+
+Imports from `demo\`: `enrol_pilot.py`, `reliability_eval.py`.
+
+**`enrol_fixed_t.py`**: `enrol_pilot.fit` and `enrol_pilot.apply` copied unchanged except for one line of logic: the temperature is `T = exp(tau)`, with `tau` a free scalar starting at 0, instead of a free `T` that can become zero or negative (seen in 4 of the 1,000 fits of `enrol_sweep.py`). It is imported by `enrol_g1_fixed_t.py` and `enrol_sweep_fixed_t.py`, which call its `install()`; every fit then asserts that T is positive. Run on its own it prints the diff of the copy against the original source lines.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_fixed_t.py
+```
+
+Options: none.
+
+Inputs: none. Outputs: none (prints only).
+
+Imports from `demo\`: `enrol_pilot.py`.
+
+**`enrol_g1_fixed_t.py`**: The G1 evaluation of `enrol_g1.py` rerun with the positive temperature of `enrol_fixed_t.py`, and nothing else changed (K 5, 10, 20; 10 draws; lambda grid and leave-one-out choice; word_key rule; same evaluation sets, bootstrap and G1 rule). The results file shows the original numbers (read from `results_enrol_g1.txt` and its saved units) beside the corrected ones, for every K, pooled and per signer, the lambda counts, the number of fits with T <= 0, a draw-by-draw comparison and both G1 decisions. Each (K, signer) unit is saved, so a stopped run resumes. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_g1_fixed_t.py
+```
+
+Options: `--part I/N` (run only every N-th unit, starting at I, then stop; run without it to aggregate). Needs the saved units of `enrol_g1.py` (`data\enrol_g1_progress\`).
+
+Inputs: the saved features of the 1,500 test-signer clips (`data\features_test_signers`, npz format), the released weights, `demo\results_enrol_g1.txt`.
+
+Outputs: `demo\results_enrol_g1_fixed_t.txt`, the per-clip results (`data\enrol_g1_fixed_t_perclip`, npz format) and `data\enrol_g1_fixed_t_progress\`. These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `enrol_g1.py`, `enrol_fixed_t.py`, `enrol_pilot.py`, `enrol_features_test_signers.py`, `reliability_eval.py`.
+
+**`enrol_sweep_fixed_t.py`**: EXPLORATORY, POST-HOC rerun of `enrol_sweep.py` with the positive temperature of `enrol_fixed_t.py`; the G1 verdict is not affected. Every fit is also run with the original code on the same clips, so original and corrected results are compared fit by fit, and the recomputed original numbers are checked against `results_enrol_sweep.txt`. Each (K, signer) unit is saved, so a stopped run resumes. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_sweep_fixed_t.py
+```
+
+Options: `--part I/N` (run only every N-th unit, starting at I, then stop; run without it to aggregate).
+
+Inputs: `data\features_test_signers` (npz format), the released weights, `demo\results_enrol_sweep.txt`.
+
+Outputs: `demo\results_enrol_sweep_fixed_t.txt` and `data\enrol_sweep_fixed_t_progress\`. These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `enrol_sweep.py`, `enrol_fixed_t.py`, `enrol_pilot.py`, `reliability_eval.py`.
+
+**`diag_p15.py`**: Diagnosis of one result of `results_enrol_sweep.txt`: signer P15, K=10, fixed lambda 100 and 1000. Prints, per draw, the top-1 difference, the enrolled words, the evaluation-set size and the norms of the fitted correction. Prints only.
+
+```powershell
+.venv\Scripts\python.exe demo\diag_p15.py
+```
+
+Options: none.
+
+Inputs: `data\features_test_signers` (npz format) and the released weights. Outputs: none.
+
+Imports from `demo\`: `enrol_sweep.py`, `enrol_pilot.py`, `reliability_eval.py`.
+
+**`diag_negative_t.py`**: Confirms and scopes the negative fitted temperature behind the `diag_p15.py` result: prints the source of `enrol_pilot.fit` and `apply`, the accuracy of one fit with the fitted T, with its absolute value and with T = 1, and which of the 1,000 fits of `enrol_sweep.py` ended with T <= 0. It runs all 1,000 fits, about 15 minutes. Prints only.
+
+```powershell
+.venv\Scripts\python.exe demo\diag_negative_t.py
+```
+
+Options: none.
+
+Inputs: `data\features_test_signers` (npz format) and the released weights. Outputs: none.
+
+Imports from `demo\`: `enrol_sweep.py`, `enrol_pilot.py`, `reliability_eval.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.

@@ -1,0 +1,126 @@
+G1 ENROLMENT EVALUATION RERUN WITH A POSITIVE TEMPERATURE, 5 TEST SIGNERS (1,500 clips)
+
+The only change to enrol_g1.py's method: T = exp(tau), tau a free scalar initialised to 0 (T starts at 1), instead of a free T.
+Same K in [5, 10, 20], 10 draws, seed 42 + draw, lambda grid [0.1, 1.0, 10.0, 100.0, 1000.0] by leave-one-out, word_key rule, evaluation sets,
+bootstrap (2000 resamples, seed 42, clips resampled) and G1 rule. Differences are enrolled minus baseline, percentage points.
+'original' = demo/results_enrol_g1.txt (free T); 'corrected' = this run (T = exp(tau)).
+
+diff of the copy against the original source lines:
+--- enrol_pilot.fit (original)
++++ enrol_fixed_t.fit (copy)
+@@ -5,2 +5,2 @@
+-    T = torch.ones((), requires_grad=True)
+-    optimiser = torch.optim.Adam([s, b, T], lr=LR)
++    tau = torch.zeros((), requires_grad=True)
++    optimiser = torch.optim.Adam([s, b, tau], lr=LR)
+@@ -9 +9 @@
+-        loss = torch.nn.functional.cross_entropy(fc(feats * s + b) / T, labels) \
++        loss = torch.nn.functional.cross_entropy(fc(feats * s + b) / torch.exp(tau), labels) \
+@@ -13 +13 @@
+-    return s.detach(), b.detach(), T.detach()
++    return s.detach(), b.detach(), torch.exp(tau.detach())
+enrol_pilot.apply: the copy is identical to the original source lines
+
+K = 5: 1500 distinct evaluation clips
+signer  top-1 original              top-1 corrected             top-5 original              top-5 corrected
+P15     +0.17 [-0.03, +0.43]        +0.24 [-0.05, +0.60]        +0.13 [-0.10, +0.44]        +0.04 [-0.17, +0.27]
+P17     +0.01 [-0.33, +0.37]        -0.09 [-0.49, +0.31]        -0.07 [-0.33, +0.13]        -0.07 [-0.43, +0.23]
+P35     +0.01 [-0.33, +0.36]        -0.06 [-0.50, +0.34]        -0.07 [-0.21, +0.07]        -0.07 [-0.21, +0.07]
+P48     +0.12 [-0.58, +0.86]        +0.15 [-0.48, +0.81]        +0.54 [+0.16, +1.00]        +0.57 [+0.17, +1.02]
+P49     +0.06 [-0.31, +0.53]        +0.08 [-0.70, +0.91]        +0.27 [-0.03, +0.64]        +0.93 [+0.24, +1.71]
+pooled  +0.07 [-0.12, +0.27]        +0.06 [-0.17, +0.31]        +0.16 [+0.03, +0.29]        +0.28 [+0.11, +0.47]
+
+K = 5: ENROLLED WORDS, corrected (in-sample), baseline -> enrolled
+signer                 top-1               top-5
+P15         60.00% -> 70.00%    88.00% -> 90.00%
+P17         64.00% -> 68.00%    82.00% -> 86.00%
+P35         74.00% -> 76.00%    96.00% -> 96.00%
+P48         68.00% -> 80.00%    90.00% -> 90.00%
+P49         50.00% -> 70.00%    76.00% -> 86.00%
+pooled      63.20% -> 72.80%    86.40% -> 89.60%
+
+K = 10: 1500 distinct evaluation clips
+signer  top-1 original              top-1 corrected             top-5 original              top-5 corrected
+P15     +0.14 [-0.04, +0.35]        +0.10 [-0.06, +0.30]        +0.10 [-0.07, +0.36]        +0.07 [+0.00, +0.18]
+P17     +0.04 [-0.17, +0.25]        +0.04 [-0.17, +0.25]        -0.07 [-0.30, +0.14]        -0.07 [-0.30, +0.14]
+P35     +0.04 [-0.07, +0.15]        +0.04 [-0.07, +0.15]        +0.03 [+0.00, +0.10]        +0.00 [-0.10, +0.10]
+P48     +0.00 [-0.11, +0.11]        +0.00 [-0.11, +0.11]        +0.00 [+0.00, +0.00]        +0.03 [+0.00, +0.10]
+P49     +0.06 [-0.17, +0.30]        -0.00 [-0.11, +0.10]        +0.16 [-0.04, +0.48]        +0.08 [+0.00, +0.25]
+pooled  +0.05 [-0.03, +0.14]        +0.03 [-0.04, +0.11]        +0.05 [-0.03, +0.13]        +0.02 [-0.03, +0.09]
+
+K = 10: ENROLLED WORDS, corrected (in-sample), baseline -> enrolled
+signer                 top-1               top-5
+P15         64.00% -> 65.00%    88.00% -> 88.00%
+P17         58.00% -> 59.00%    71.00% -> 72.00%
+P35         69.00% -> 70.00%    97.00% -> 97.00%
+P48         62.00% -> 63.00%    89.00% -> 89.00%
+P49         50.00% -> 50.00%    78.00% -> 79.00%
+pooled      60.60% -> 61.40%    84.60% -> 85.00%
+
+K = 20: 1500 distinct evaluation clips
+signer  top-1 original              top-1 corrected             top-5 original              top-5 corrected
+P15     +0.23 [-0.23, +0.79]        +0.22 [-0.01, +0.52]        +0.25 [-0.13, +0.76]        +0.22 [-0.12, +0.65]
+P17     -0.09 [-0.50, +0.30]        +0.01 [-0.33, +0.31]        +0.03 [-0.22, +0.27]        -0.07 [-0.22, +0.06]
+P35     +0.00 [+0.00, +0.00]        +0.00 [+0.00, +0.00]        -0.04 [-0.12, +0.00]        +0.00 [+0.00, +0.00]
+P48     +0.31 [-0.14, +0.76]        +0.17 [-0.23, +0.58]        +0.26 [+0.04, +0.55]        +0.23 [+0.04, +0.45]
+P49     +0.58 [-0.02, +1.31]        +0.51 [-0.05, +1.18]        +0.88 [+0.26, +1.62]        +0.80 [+0.25, +1.46]
+pooled  +0.21 [+0.01, +0.43]        +0.18 [+0.02, +0.37]        +0.28 [+0.12, +0.46]        +0.23 [+0.09, +0.39]
+
+K = 20: ENROLLED WORDS, corrected (in-sample), baseline -> enrolled
+signer                 top-1               top-5
+P15         60.50% -> 61.50%    84.50% -> 85.00%
+P17         56.00% -> 56.50%    74.00% -> 74.00%
+P35         72.50% -> 72.50%    96.00% -> 96.00%
+P48         61.00% -> 64.00%    87.00% -> 89.00%
+P49         52.00% -> 55.00%    78.00% -> 83.00%
+pooled      60.40% -> 61.90%    83.90% -> 85.40%
+
+CHOSEN LAMBDA (leave-one-out), counts over the 5 signers x 10 draws, grid 0.1, 1, 10, 100, 1000
+original  K = 5: 0.1: 17, 1: 3, 10: 7, 100: 2, 1000: 21
+corrected K = 5: 0.1: 19, 1: 4, 10: 5, 100: 1, 1000: 21
+original  K = 10: 0.1: 2, 1: 4, 10: 16, 100: 0, 1000: 28
+corrected K = 10: 0.1: 3, 1: 1, 10: 9, 100: 2, 1000: 35
+original  K = 20: 0.1: 0, 1: 21, 10: 9, 100: 0, 1000: 20
+corrected K = 20: 0.1: 0, 1: 15, 10: 8, 100: 0, 1000: 27
+
+TEMPERATURE
+corrected run: 8900 fits, fits with T <= 0: 0; smallest fitted T 0.36670
+original final fits (re-fitted with the original code at the originally chosen lambda; the leave-one-out fits inside choose_lambda were not re-examined): 0 of 150 have T <= 0
+
+ORIGINAL AGAINST CORRECTED, draw by draw (150 draws), for the draws whose original final fit had T > 0 (150 draws)
+  draws with a different chosen lambda: 40
+  draws whose evaluation outcomes differ on at least one clip (top-1 or top-5): 45
+  clip-level outcomes that differ: top-1 94 of 43174, top-5 64 of 43174
+  maximum |top-1 difference corrected - original| on one draw: 1.36 points
+  maximum |top-5 difference corrected - original| on one draw: 3.40 points
+  These runs are not identical: the fit is a different trajectory (see the counts above).
+
+G1 DECISION, original (copied from results_enrol_g1.txt)
+  FAIL  pooled K=10 top-1 difference >= +3.0 points: +0.0546
+  FAIL  pooled K=10 top-1 95% interval lower bound > 0: -0.0285
+  FAIL  at least 3 of 5 signers have a K=10 top-1 interval lower bound > 0: 0 of 5
+  G1 FAILS
+
+G1 DECISION, corrected (rule fixed in advance)
+  FAIL  pooled K=10 top-1 difference >= +3.0 points: +0.0346
+  FAIL  pooled K=10 top-1 95% interval lower bound > 0: -0.0352
+  FAIL  at least 3 of 5 signers have a K=10 top-1 interval lower bound > 0: 0 of 5
+  G1 FAILS
+
+PASS  K = 0 path equals the saved logits' top-1 and top-5, clip by clip, on all 1500 clips
+PASS  K = 0 baseline pooled top-1 = 905/1500 (required 905/1500); per signer P15 177/300, P17 163/300, P35 213/300, P48 188/300, P49 164/300
+PASS  enrolment and evaluation clips never overlap and no enrolled word is in an evaluation set (asserted in every one of 150 draws)
+PASS  T > 0 in every fit: 8900 fits (leave-one-out fits and final fits, asserted when each fit was made), 0 draws with a fit at T <= 0; smallest fitted T 0.36670
+PASS  every signer has exactly 10 draws for each K, with K enrolled clips and all clips whose word_key is not enrolled as evaluation
+PASS  every row's signer is the signer of its clip in the features file
+PASS  a fresh run of draw 0 of the first signer for each K equals the saved rows and lambda, and runs through the positive-T fit
+PASS  FC weights unchanged (asserted in every unit)
+
+SHA256
+  04507438c2c82ba137826962a8f2890eb0e3d773c57d595428aa0b550cccf771  data\enrol_g1_fixed_t_perclip.npz
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  15eae8d5859f39bdb25c450c4b56cc552027eeea1862c604640212b95abd2d24  demo\results_enrol_g1.txt
+  17b3aab34b1d31250efb97ad9aef4e060403caed0fb178dc7b5d89e031886dca  demo\enrol_g1_fixed_t.py
+  c4f917a1db4b87943660a4cd560db7ee1e49589d42e21bc9d58e66dd44810f83  demo\enrol_fixed_t.py
+  bacd481c255b82f25240377f4466c97cf59b2909ed53801abc837b872da8232d  demo\enrol_g1.py
+  8bd079213043812fdf754380157f469cbfaedbab5f7759b261be8fc294f475f3  demo\enrol_pilot.py
