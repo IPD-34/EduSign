@@ -230,6 +230,20 @@ Takes no arguments. Long run.
 
 Takes no arguments. Long run; resumes if interrupted.
 
+**`enrol_g1.py`**: G1 enrolment evaluation on the 5 test signers, with the method of `enrol_pilot.py` imported, not retyped: per-signer correction `f*s + b` of the 256-d feature with a learnable temperature, lambda chosen by leave-one-out. K in 5, 10, 20; 10 draws each; lambda grid 0.1, 1, 10, 100, 1000. A word is the pilot's `word_key`. Reports baseline, enrolled and the paired difference with 95% bootstrap intervals over clips, per signer and pooled, the accuracy on the enrolled words, the chosen lambdas and the G1 decision. Each (K, signer) unit is saved, so a stopped run resumes. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_g1.py
+```
+
+Options: `--part I/N` (run only every N-th unit, starting at I, then stop; for running several processes, then run without it to aggregate).
+
+Inputs: the saved features of the 1,500 test-signer clips (`data\features_test_signers`, npz format) and the released weights.
+
+Outputs: `demo\results_enrol_g1.txt`, the per-clip results (`data\enrol_g1_perclip`, npz format) and `data\enrol_g1_progress\`. These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `enrol_pilot.py`, `enrol_features_test_signers.py`, `reliability_eval.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
@@ -275,6 +289,20 @@ Inputs: `data\csv\test.csv`, `data\test_sample.csv`, `vocab.json`.
 Outputs: `data\test_signers\videos\`, `data\test_signers\poses\`, and `data\test_signers_index.csv` (columns `clip_id`, `signer`, `gloss`, `class_index`; written only if the self-checks pass). These stay local and are never committed, because they derive from participants' faces.
 
 Imports from `demo\`: `download_test.py`, `extract_val_calib.py`, `dataset_local.py`.
+
+**`enrol_features_test_signers.py`**: Computes the 256-d encoder features and the logits of the 1,500 test-signer clips, the way `enrol_features.py` did for the 300 (released weights, CPU, float64, batches of 50). Nothing is scaled or calibrated. Run it twice: the second run checks that the saved file has the same hash and writes the results file.
+
+```powershell
+.venv\Scripts\python.exe demo\enrol_features_test_signers.py
+```
+
+Options: `--vocab PATH` (default: `vocab.json` in your Downloads folder; its SHA256 must be `e51cd6905f751676d843a4b7b040194c24675df7301aaa0d2c832157839d09db`).
+
+Inputs: `data\test_signers_index.csv`, the landmarks in `data\test_signers\poses\`, `data\csv\test.csv`, `vocab.json`.
+
+Outputs: `data\features_test_signers` (npz format; keys `feats`, `logits`, `true_idx`, `clip_id`, `signer`, `word_key`, in the order of the index) and `demo\results_test_signers_baseline.txt` (second run only). These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`, `round_trip.py`.
 
 **`p5_score.py`**: Scores the preprocessed clips in `data\p5_in\` and picks up to 5 clips per word. The calibrated probability is that of the clip's own word, using the temperature in `demo\calibration.json`. Prints seconds and clips per second for each scored chunk.
 

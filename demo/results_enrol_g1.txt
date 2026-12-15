@@ -1,0 +1,131 @@
+G1 ENROLMENT EVALUATION, 5 TEST SIGNERS (1,500 clips, 300 distinct glosses each)
+
+K in [5, 10, 20], 10 draws, seed 42 + draw; lambda grid [0.1, 1.0, 10.0, 100.0, 1000.0] by leave-one-out on the enrolment clips.
+Differences are enrolled minus baseline in percentage points, with 95% paired bootstrap intervals over clips
+(2000 resamples, seed 42; clips, not signers, are resampled). Each clip's difference is averaged over the draws
+in which it was evaluated. Rates are over clip-draw outcomes. A word is the pilot's word_key (lowercase letters of the gloss, so
+STAMP1 and STAMP2 are one word). Evaluation = all other clips of the signer whose word is not enrolled.
+
+from enrol_pilot.py:
+SEED, DRAWS, KS, LAMBDAS = 42, 10, (0, 5, 10), (0.1, 1.0, 10.0)
+LR, STEPS, MIN_EVAL = 0.01, 100, 5
+def fit(fc, feats, labels, lam):
+    """s, b, T fitted on these clips only."""
+    s = torch.ones(256, requires_grad=True)
+    b = torch.zeros(256, requires_grad=True)
+    T = torch.ones((), requires_grad=True)
+    optimiser = torch.optim.Adam([s, b, T], lr=LR)
+    for _ in range(STEPS):
+        optimiser.zero_grad()
+        loss = torch.nn.functional.cross_entropy(fc(feats * s + b) / T, labels) \
+            + lam * (((s - 1) ** 2).sum() + (b ** 2).sum())
+        loss.backward()
+        optimiser.step()
+    return s.detach(), b.detach(), T.detach()
+def apply(fc, feats, s, b, T):
+    with torch.no_grad():
+        return (fc(feats * s + b) / T).numpy()
+def choose_lambda(fc, feats, labels):
+    """Leave-one-out on the enrolment clips: lowest mean held-out cross-entropy (ties: the larger lambda)."""
+    if len(labels) < 3:
+        return 1.0
+    scores = []
+    for lam in LAMBDAS:
+        total = 0.0
+        for i in range(len(labels)):
+            keep = [j for j in range(len(labels)) if j != i]
+            s, b, T = fit(fc, feats[keep], labels[keep], lam)
+            with torch.no_grad():
+                total += float(torch.nn.functional.cross_entropy(fc(feats[i:i + 1] * s + b) / T, labels[i:i + 1]))
+        scores.append((total / len(labels), -lam))
+    return -min(scores)[1]
+def enrolment(words, k, draw):
+    """Positions of k clips with k distinct words, taken in the order of a seeded shuffle."""
+    chosen, seen = [], set()
+    for i in np.random.default_rng(SEED + draw).permutation(len(words)):
+        if words[i] not in seen:
+            chosen.append(int(i))
+            seen.add(words[i])
+            if len(chosen) == k:
+                return chosen
+    return None
+
+changed from the pilot: signers (5 test signers), KS = (5, 10, 20), LAMBDAS = (0.1, 1.0, 10.0, 100.0, 1000.0)
+
+K = 5: 1500 distinct evaluation clips, 14740 clip-draw outcomes (293 to 295 evaluation clips per draw)
+signer   base top-1  enr top-1  top-1 difference [95% CI]    base top-5  enr top-5  top-5 difference [95% CI]
+P15          59.00%     59.17%  +0.17 [-0.03, +0.43]             80.23%     80.37%  +0.13 [-0.10, +0.44]
+P17          54.17%     54.17%  +0.01 [-0.33, +0.37]             71.83%     71.76%  -0.07 [-0.33, +0.13]
+P35          70.96%     70.96%  +0.01 [-0.33, +0.36]             92.61%     92.54%  -0.07 [-0.21, +0.07]
+P48          62.56%     62.70%  +0.12 [-0.58, +0.86]             87.28%     87.83%  +0.54 [+0.16, +1.00]
+P49          54.72%     54.79%  +0.06 [-0.31, +0.53]             78.06%     78.29%  +0.27 [-0.03, +0.64]
+pooled       60.28%     60.36%  +0.07 [-0.12, +0.27]             82.00%     82.16%  +0.16 [+0.03, +0.29]
+
+K = 5: ENROLLED WORDS (the clips used for the fit, so in-sample), baseline -> enrolled, 50 clip-draw outcomes per signer
+signer                 top-1               top-5
+P15         60.00% -> 66.00%    88.00% -> 90.00%
+P17         64.00% -> 68.00%    82.00% -> 86.00%
+P35         74.00% -> 76.00%    96.00% -> 96.00%
+P48         68.00% -> 80.00%    90.00% -> 90.00%
+P49         50.00% -> 54.00%    76.00% -> 80.00%
+pooled      63.20% -> 68.80%    86.40% -> 88.40%
+
+K = 10: 1500 distinct evaluation clips, 14475 clip-draw outcomes (287 to 290 evaluation clips per draw)
+signer   base top-1  enr top-1  top-1 difference [95% CI]    base top-5  enr top-5  top-5 difference [95% CI]
+P15          58.85%     58.99%  +0.14 [-0.04, +0.35]             80.10%     80.20%  +0.10 [-0.07, +0.36]
+P17          54.21%     54.24%  +0.04 [-0.17, +0.25]             72.03%     71.97%  -0.07 [-0.30, +0.14]
+P35          71.06%     71.10%  +0.04 [-0.07, +0.15]             92.51%     92.54%  +0.03 [+0.00, +0.10]
+P48          62.76%     62.76%  +0.00 [-0.11, +0.11]             87.31%     87.31%  +0.00 [+0.00, +0.00]
+P49          54.81%     54.88%  +0.06 [-0.17, +0.30]             77.98%     78.12%  +0.16 [-0.04, +0.48]
+pooled       60.34%     60.39%  +0.05 [-0.03, +0.14]             81.98%     82.02%  +0.05 [-0.03, +0.13]
+
+K = 10: ENROLLED WORDS (the clips used for the fit, so in-sample), baseline -> enrolled, 100 clip-draw outcomes per signer
+signer                 top-1               top-5
+P15         64.00% -> 66.00%    88.00% -> 89.00%
+P17         58.00% -> 59.00%    71.00% -> 72.00%
+P35         69.00% -> 70.00%    97.00% -> 97.00%
+P48         62.00% -> 63.00%    89.00% -> 89.00%
+P49         50.00% -> 50.00%    78.00% -> 82.00%
+pooled      60.60% -> 61.60%    84.60% -> 85.80%
+
+K = 20: 1500 distinct evaluation clips, 13959 clip-draw outcomes (276 to 280 evaluation clips per draw)
+signer   base top-1  enr top-1  top-1 difference [95% CI]    base top-5  enr top-5  top-5 difference [95% CI]
+P15          58.96%     59.18%  +0.23 [-0.23, +0.79]             80.07%     80.32%  +0.25 [-0.13, +0.76]
+P17          54.24%     54.13%  -0.09 [-0.50, +0.30]             71.90%     71.93%  +0.03 [-0.22, +0.27]
+P35          70.91%     70.91%  +0.00 [+0.00, +0.00]             92.42%     92.38%  -0.04 [-0.12, +0.00]
+P48          62.89%     63.18%  +0.31 [-0.14, +0.76]             87.38%     87.63%  +0.26 [+0.04, +0.55]
+P49          54.87%     55.44%  +0.58 [-0.02, +1.31]             78.01%     78.84%  +0.88 [+0.26, +1.62]
+pooled       60.38%     60.57%  +0.21 [+0.01, +0.43]             81.95%     82.22%  +0.28 [+0.12, +0.46]
+
+K = 20: ENROLLED WORDS (the clips used for the fit, so in-sample), baseline -> enrolled, 200 clip-draw outcomes per signer
+signer                 top-1               top-5
+P15         60.50% -> 64.00%    84.50% -> 86.00%
+P17         56.00% -> 56.50%    74.00% -> 74.00%
+P35         72.50% -> 73.00%    96.00% -> 96.50%
+P48         61.00% -> 64.00%    87.00% -> 89.50%
+P49         52.00% -> 55.00%    78.00% -> 83.00%
+pooled      60.40% -> 62.50%    83.90% -> 85.80%
+
+CHOSEN LAMBDA (leave-one-out), counts over the 5 signers x 10 draws
+K = 5: 0.1: 17, 1: 3, 10: 7, 100: 2, 1000: 21
+K = 10: 0.1: 2, 1: 4, 10: 16, 100: 0, 1000: 28
+K = 20: 0.1: 0, 1: 21, 10: 9, 100: 0, 1000: 20
+
+G1 DECISION (rule fixed in advance)
+  FAIL  pooled K=10 top-1 difference >= +3.0 points: +0.0546
+  FAIL  pooled K=10 top-1 95% interval lower bound > 0: -0.0285
+  FAIL  at least 3 of 5 signers have a K=10 top-1 interval lower bound > 0: 0 of 5
+  G1 FAILS
+
+PASS  K = 0 path equals the saved logits' top-1 and top-5, clip by clip, on all 1500 clips
+PASS  K = 0 baseline pooled top-1 = 905/1500 (required 905/1500); per signer P15 177/300, P17 163/300, P35 213/300, P48 188/300, P49 164/300
+PASS  enrolment and evaluation clips never overlap and no enrolled word is in an evaluation set (asserted in every one of 150 draws)
+PASS  every signer has exactly 10 draws for each K, with K enrolled clips and, as evaluation, all of the signer's clips whose word_key is not enrolled
+PASS  every row's signer is the signer of its clip in the features file
+PASS  a fresh fit of draw 0 of the first signer for each K equals the saved rows and lambda
+PASS  FC weights unchanged (asserted in every unit)
+
+SHA256
+  fb600950ee51d13e2aab59914f7ee532a18683a1cbbaa38a92cf5d237fd9947f  data\enrol_g1_perclip.npz
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  bacd481c255b82f25240377f4466c97cf59b2909ed53801abc837b872da8232d  demo\enrol_g1.py
