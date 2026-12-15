@@ -1,0 +1,118 @@
+EXPLORATORY, DEVELOPMENT SIGNERS ONLY; three variants tried, all listed; no decision
+
+MIRROR TEST-TIME AUGMENTATION ON THE RAW LANDMARKS, 10 SIGNERS (5 val, 5 test; P13 excluded)
+
+Clips: 2498. Baseline = original input, rescored in this run; its hits equal those of the saved logits clip by clip (test-signer top-1 905/1500; val 658/998 after excluding P13; the full val set gives 660/1000).
+Raw landmark x range over every detected point of the 2,500 clips: min -0.3102, max 1.3419. It is NOT inside [0, 1] (points off the frame); the STOP condition was
+raised with the user, who said to mirror as specified. Mirroring: x -> 1 - x for every detected point (all-zero points stay 0), y unchanged; the unchanged preprocess then re-centres on
+the shoulders, so the constant 1 cancels for detected points.
+
+MAPPING and the source lines it relies on:
+  extract_poses.py:5: pose 0:33, right hand 33:54, left hand 54:75, face 75:543.
+  extract_poses.py:41: j = 33
+  extract_poses.py:43: if results.right_hand_landmarks:
+  extract_poses.py:44: frame[i+j][0] = results.right_hand_landmarks.landmark[i].x
+  extract_poses.py:45: frame[i+j][1] = results.right_hand_landmarks.landmark[i].y
+  extract_poses.py:47: j = 54
+  extract_poses.py:49: if results.left_hand_landmarks:
+  extract_poses.py:50: frame[i+j][0] = results.left_hand_landmarks.landmark[i].x
+  extract_poses.py:51: frame[i+j][1] = results.left_hand_landmarks.landmark[i].y
+  dataset_local.py:59: shoulder_l = data0[:, 11, :]
+  dataset_local.py:60: shoulder_r = data0[:, 12, :]
+  dataset_local.py:79: rhdata = data0[:, 33:54, :]
+  dataset_local.py:80: lhdata = data0[:, 54:, :]
+  dataset_local.py:56: data0 = np.pad(data0, ((0, MAX_FRAMES - length), (0, 0), (0, 0)))
+  dataset_local.py:75: keypoints = [0, 2, 5, 11, 12, 13, 14, 33, 37, 38, 41, 42, 45, 46, 49, 50, 53, 54,
+  dataset_local.py:76: 58, 59, 62, 63, 66, 67, 70, 71, 74]
+  dataset_local.py:77: data0 = data0[:, 0:75, :]
+  dataset_local.py:82: data = np.concatenate([posedata, lhdata, rhdata], axis=1)
+  raw 543-point layout: pose 0:33, right hand 33:54, left hand 54:75, face 75:543 (extract_poses.py). preprocess concatenates [pose, left hand, right hand] and keeps
+  keypoints 0, 2, 5, 11, 12, 13, 14 (pose), 33, 37, 38, 41, 42, 45, 46, 49, 50, 53 (the first block after the pose = raw left hand 54:75: 10 nodes) and 54, 58, ... 74
+  (the second block = raw right hand 33:54: 10 nodes) = 27 nodes. Mirroring therefore swaps: pose 2<->5, 11<->12, 13<->14 (0 stays); hand block 33:54 <-> 54:75 (each
+  block keeps its joint order); face points are not used and not swapped.
+
+Three variants (fixed in advance): V1 mirrored input only; V2 mean of the original and mirrored logits; V3 per clip, the version with the higher maximum softmax probability.
+Differences are variant minus baseline in percentage points, paired on the same clips, 95% bootstrap intervals over clips (2000 resamples, seed 42).
+Groups: left-lean = {P5, P12, P17, P49}; the other six = P15, P21, P26, P35, P39, P48.
+
+V1 mirrored input only
+group                              n base top-1  var top-1  top-1 difference [95% CI]    base top-5  var top-5  top-5 difference [95% CI]
+P5                               199     52.26%     67.34%  +15.08 [+8.54, +21.61]           83.92%     89.95%  +6.03 [+1.51, +11.06]
+P12                              199     59.80%     70.85%  +11.06 [+4.02, +18.09]           86.93%     93.47%  +6.53 [+3.02, +10.55]
+P15                              300     59.00%     46.33%  -12.67 [-18.00, -7.67]           80.33%     72.67%  -7.67 [-11.67, -3.67]
+P17                              300     54.33%     63.00%  +8.67 [+3.33, +14.00]            72.00%     83.67%  +11.67 [+7.33, +16.00]
+P21                              200     73.00%     63.50%  -9.50 [-16.00, -3.00]            92.00%     86.50%  -5.50 [-9.50, -1.50]
+P26                              200     65.50%     46.00%  -19.50 [-26.50, -12.50]          85.00%     78.00%  -7.00 [-12.50, -1.50]
+P35                              300     71.00%     59.67%  -11.33 [-16.67, -6.00]           92.67%     85.67%  -7.00 [-10.67, -3.33]
+P39                              200     79.00%     65.00%  -14.00 [-20.50, -7.00]           95.50%     88.50%  -7.00 [-11.50, -2.50]
+P48                              300     62.67%     55.67%  -7.00 [-12.33, -1.33]            87.33%     78.67%  -8.67 [-13.01, -4.33]
+P49                              300     54.67%     54.33%  -0.33 [-6.33, +6.00]             78.00%     81.67%  +3.67 [-1.33, +8.67]
+left-lean {P5, P12, P17, P49}    998     55.11%     62.83%  +7.72 [+4.61, +10.92]            79.16%     86.27%  +7.11 [+4.71, +9.42]
+other six signers               1500     67.53%     55.60%  -11.93 [-14.33, -9.60]           88.40%     81.13%  -7.27 [-9.07, -5.53]
+pooled                          2498     62.57%     58.49%  -4.08 [-5.96, -2.28]             84.71%     83.19%  -1.52 [-2.92, -0.08]
+
+V2 mean of original and mirrored logits
+group                              n base top-1  var top-1  top-1 difference [95% CI]    base top-5  var top-5  top-5 difference [95% CI]
+P5                               199     52.26%     66.33%  +14.07 [+9.05, +19.60]           83.92%     90.95%  +7.04 [+3.52, +11.06]
+P12                              199     59.80%     72.36%  +12.56 [+7.04, +18.09]           86.93%     92.96%  +6.03 [+2.51, +9.55]
+P15                              300     59.00%     59.00%  +0.00 [-3.01, +3.00]             80.33%     80.00%  -0.33 [-3.00, +2.33]
+P17                              300     54.33%     64.00%  +9.67 [+5.67, +13.67]            72.00%     82.00%  +10.00 [+6.33, +13.67]
+P21                              200     73.00%     72.00%  -1.00 [-5.50, +3.50]             92.00%     95.00%  +3.00 [+1.00, +5.50]
+P26                              200     65.50%     62.50%  -3.00 [-8.50, +2.00]             85.00%     88.50%  +3.50 [+0.50, +6.50]
+P35                              300     71.00%     71.00%  +0.00 [-3.33, +3.67]             92.67%     92.00%  -0.67 [-3.00, +1.33]
+P39                              200     79.00%     78.50%  -0.50 [-5.50, +4.50]             95.50%     97.00%  +1.50 [+0.00, +3.50]
+P48                              300     62.67%     63.33%  +0.67 [-3.00, +4.33]             87.33%     88.67%  +1.33 [-1.67, +4.01]
+P49                              300     54.67%     62.00%  +7.33 [+3.00, +11.67]            78.00%     86.33%  +8.33 [+4.67, +11.67]
+left-lean {P5, P12, P17, P49}    998     55.11%     65.53%  +10.42 [+8.01, +12.73]           79.16%     87.27%  +8.12 [+6.31, +9.82]
+other six signers               1500     67.53%     67.07%  -0.47 [-2.07, +1.07]             88.40%     89.53%  +1.13 [+0.00, +2.20]
+pooled                          2498     62.57%     66.45%  +3.88 [+2.56, +5.24]             84.71%     88.63%  +3.92 [+2.96, +4.96]
+
+V3 more confident version (higher max softmax probability)
+group                              n base top-1  var top-1  top-1 difference [95% CI]    base top-5  var top-5  top-5 difference [95% CI]
+P5                               199     52.26%     67.84%  +15.58 [+10.05, +21.11]          83.92%     87.44%  +3.52 [-0.50, +7.54]
+P12                              199     59.80%     72.36%  +12.56 [+6.53, +18.59]           86.93%     91.96%  +5.03 [+1.51, +8.54]
+P15                              300     59.00%     56.00%  -3.00 [-6.00, +0.00]             80.33%     75.33%  -5.00 [-8.33, -2.33]
+P17                              300     54.33%     62.33%  +8.00 [+3.67, +12.33]            72.00%     80.33%  +8.33 [+5.00, +12.00]
+P21                              200     73.00%     72.50%  -0.50 [-4.00, +3.50]             92.00%     90.50%  -1.50 [-4.50, +1.50]
+P26                              200     65.50%     62.00%  -3.50 [-8.00, +1.00]             85.00%     83.50%  -1.50 [-5.50, +2.00]
+P35                              300     71.00%     71.33%  +0.33 [-2.67, +3.33]             92.67%     89.33%  -3.33 [-5.33, -1.33]
+P39                              200     79.00%     80.00%  +1.00 [-3.00, +5.00]             95.50%     93.00%  -2.50 [-5.00, -0.50]
+P48                              300     62.67%     63.67%  +1.00 [-1.67, +4.00]             87.33%     86.00%  -1.33 [-4.00, +1.33]
+P49                              300     54.67%     63.00%  +8.33 [+4.00, +12.67]            78.00%     84.67%  +6.67 [+3.00, +10.33]
+left-lean {P5, P12, P17, P49}    998     55.11%     65.63%  +10.52 [+8.12, +12.93]           79.16%     85.37%  +6.21 [+4.31, +8.12]
+other six signers               1500     67.53%     66.80%  -0.73 [-2.20, +0.67]             88.40%     85.73%  -2.67 [-3.80, -1.53]
+pooled                          2498     62.57%     66.33%  +3.76 [+2.44, +5.00]             84.71%     85.59%  +0.88 [-0.12, +1.92]
+
+V3: share of clips for which the mirrored version had the higher maximum softmax probability (so V3 used it)
+group                              n   mirrored chosen
+P5                               199     133/199 66.8%
+P12                              199     132/199 66.3%
+P15                              300     109/300 36.3%
+P17                              300     185/300 61.7%
+P21                              200      70/200 35.0%
+P26                              200      77/200 38.5%
+P35                              300      95/300 31.7%
+P39                              200      67/200 33.5%
+P48                              300     124/300 41.3%
+P49                              300     151/300 50.3%
+left-lean {P5, P12, P17, P49}    998     601/998 60.2%
+other six signers               1500    542/1500 36.1%
+pooled                          2498   1143/2498 45.8%
+
+PASS  mirroring twice returns the original landmarks exactly (every clip of both sets, array_equal)
+PASS  the mirrored arrays carry the swapped blocks' and pose pairs' y values exactly (hand blocks 33:54 <-> 54:75, 11<->12, 2<->5, index 0 unchanged)
+PASS  the original-input scores give the same top-1 and top-5 hit as the saved logits, clip by clip, on all 2,500 clips (largest absolute logit difference 1.7e-13: round-off, not bit-identical); test-signer top-1 905/1500 (required 905/1500); val top-1 660/1000 (required 660/1000), 658/998 on the 998 val clips left after excluding P13's 2
+PASS  per-signer clip counts as before: P5 199, P12 199, P15 300, P17 300, P21 200, P26 200, P35 300, P39 200, P48 300, P49 300 (test signers 300 each; val as in results_val_calibration.txt)
+PASS  a fresh scoring of batch 0 of each set (original and mirrored) equals the saved batch bit for bit
+
+SHA256
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  d5a605a975a8110205511b6d2c840e80a41b1b534cfa6197b9ff104a1d0c219b  data\features_val_calib.npz
+  cf687d52442c4b3a5bc4836c0850a4a90ffb70219cd12a6b5c1c96b2ef029fb0  demo\mirror_tta.py
+  b5bd68ebe12cf06a334aa94cb511251cc21d0bfe46c0b796381d5dd13ac4c6ac  demo\dataset_local.py
+  96c7b8650da843c593c887496b9f1e732cf81f1355ae7403fce66477ff4b6e79  demo\extract_poses.py
+  8477c1ae163328b5d2a78e2d1e57d8b8e5c2c6dd9471bd3d3f045336392598cf  demo\handedness_diag.py
+  bacd481c255b82f25240377f4466c97cf59b2909ed53801abc837b872da8232d  demo\enrol_g1.py
+  1a7b1efcae86e4abafe3287350c7799c1e24f77be2a73b5e86bd98d49a3a6028  demo\reliability_eval.py
+  9b839002a9f37649cd53e2c0197cbd06243394727f5f57ea337bbec951a79d9a  demo\live.py
+  ae70b34880e3b4219f994c8fbc6ee9908428f970707bdb78b8fda8eab994a3a6  demo\results_val_calibration.txt

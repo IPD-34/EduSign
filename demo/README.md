@@ -350,6 +350,48 @@ Output: `demo\results_unlabeled_norm.txt`.
 
 Imports from `demo\`: `enrol_g1.py`, `enrol_pilot.py`, `reliability_eval.py`.
 
+**`handedness_diag.py`**: EXPLORATORY DIAGNOSTIC; no decision. For each of the 10 signers with at least 100 clips (5 val, 5 test), computes from the stored landmarks (raw, frames x 543 x 2) the path length of the left-labelled and the right-labelled hand (centroid of the 21 hand landmarks, shoulder-normalised, only frames where the hand is present) and classifies each clip as left-dominant, right-dominant (a path more than 1.25 times the other) or two-handed/ambiguous. Prints per signer the shares, the median left/right ratio, the share of frames with each hand detected, the baseline top-1 on the same clips, and two checks of what the left and right labels mean (printed with the source lines they come from). Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\handedness_diag.py
+```
+
+Options: none.
+
+Inputs: the landmarks in `data\test_signers\poses\` and `data\val_calib\poses\`, `data\features_test_signers` and `data\features_val_calib` (npz format, for the baseline top-1), `data\test_signers_index.csv`, `demo\results_val_calibration.txt`.
+
+Output: `demo\results_handedness_diag.txt`.
+
+Imports from `demo\`: `dataset_local.py`, `reliability_eval.py`.
+
+**`handedness_wrist.py`**: EXPLORATORY DIAGNOSTIC; no decision. `handedness_diag.py`'s measurement redone with the raw pose wrists (indices 15 and 16, over all frames where the wrist is present, shoulder-normalised) instead of the hand centroids, for the same 10 signers and with the same 1.25 rule. The mapping of the two wrists to the left and right labels is decided from the agreement of the hand centroids with the wrists and printed with its evidence. Prints per signer the shares, the median left/right ratio and the baseline top-1, and the Spearman correlation across the 10 signers between the share of left-dominant clips and the baseline top-1 (two-sided permutation p-value, 10,000 permutations, seed 42), for the wrist shares and for the earlier hand-centroid shares read from `results_handedness_diag.txt`. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\handedness_wrist.py
+```
+
+Options: none.
+
+Inputs: the landmarks in `data\test_signers\poses\` and `data\val_calib\poses\`, `data\features_test_signers` and `data\features_val_calib` (npz format, for the baseline top-1), `data\test_signers_index.csv`, `demo\results_val_calibration.txt`, `demo\results_handedness_diag.txt`.
+
+Output: `demo\results_handedness_wrist.txt`.
+
+Imports from `demo\`: `handedness_diag.py`, `dataset_local.py`, `reliability_eval.py`.
+
+**`mirror_tta.py`**: EXPLORATORY, DEVELOPMENT SIGNERS ONLY; no decision. Mirror test-time augmentation on the raw landmarks of the 10 signers with at least 100 clips (5 val, 5 test): x becomes 1 - x for every detected point, the pose pairs 2/5, 11/12, 13/14 and the two hand blocks are swapped, and the unchanged preprocess is applied. The raw x range goes outside 0 to 1 for points off the frame, which the results file states. Every clip is scored on the original and the mirrored landmarks with the released weights. Exactly three variants: V1 mirrored input only, V2 mean of both logits, V3 the version with the higher maximum softmax probability. Top-1 and top-5 differences from the baseline with 95% bootstrap intervals over clips, per signer, for two fixed groups and pooled, and how often V3 used the mirrored version. Each batch of 50 clips is saved, so a stopped run resumes; scoring takes about 35 minutes with 5 parts. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\mirror_tta.py
+```
+
+Options: `--part I/N` (score only every N-th of the 50 batches, starting at I, then stop; run without it to aggregate).
+
+Inputs: the landmarks in `data\test_signers\poses\` and `data\val_calib\poses\`, `data\features_test_signers` and `data\features_val_calib` (npz format, clip order, labels and saved logits), the released weights, `data\test_signers_index.csv`, `demo\results_val_calibration.txt`.
+
+Output: `demo\results_mirror_tta.txt` and `data\mirror_tta_progress\`. The progress folder stays local and is never committed, because it derives from participants' faces.
+
+Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`, `enrol_g1.py`, `handedness_diag.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
