@@ -1,0 +1,77 @@
+EXPLORATORY; the G2 verdict is not affected
+
+LEAVE-ONE-SIGNER-OUT CONFORMAL (score 1 - p[true class], pure rule)
+
+pooled clips: 2500 (1000 val + 1500 test-signer); T = 1.9432105288925263 from calibration_val.json
+folds: 10 signers with at least 100 clips; P13 (2 clips) is only ever calibration data.
+Each fold: quantile on every clip of all the other signers; the held-out signer is evaluated.
+val (leak): T was fitted on these signers' clips, so these folds carry a small leak. test (clean): T never saw them.
+
+alpha = 0.05  (target coverage 95%, flag line 90%)
+held-out fold type         n  n cal  coverage     95% Wilson CI  mean size  empty
+P5       val (leak)      199   2301    96.48%    [92.92, 98.29]      25.81      0
+P12      val (leak)      199   2301    97.49%    [94.25, 98.92]      26.80      0
+P15      test (clean)    300   2200    87.00%    [82.72, 90.34]       9.49      0
+P17      test (clean)    300   2200    88.00%    [83.83, 91.20]      20.77      0
+P21      val (leak)      200   2300    98.00%    [94.97, 99.22]      18.27      0
+P26      val (leak)      200   2300    96.00%    [92.31, 97.96]      21.10      0
+P35      test (clean)    300   2200    97.67%    [95.26, 98.87]      17.74      0
+P39      val (leak)      200   2300    99.00%    [96.43, 99.73]      14.35      0
+P48      test (clean)    300   2200    98.33%    [96.16, 99.29]      24.53      0
+P49      test (clean)    300   2200    94.67%    [91.51, 96.69]      29.12      0
+all 10 folds: per-signer coverage mean 95.26%, sd 4.28 points (sample sd), min 87.00%; mean of per-signer mean set size 20.80; signers below 90%: 2 of 10
+5 test-signer folds (clean): per-signer coverage mean 93.13%, sd 5.34 points (sample sd), min 87.00%; mean of per-signer mean set size 20.33; signers below 90%: 2 of 5
+5 val-signer folds (leak): per-signer coverage mean 97.39%, sd 1.20 points (sample sd), min 96.00%; mean of per-signer mean set size 21.26; signers below 90%: 0 of 5
+
+alpha = 0.10  (target coverage 90%, flag line 85%)
+held-out fold type         n  n cal  coverage     95% Wilson CI  mean size  empty
+P5       val (leak)      199   2301    88.44%    [83.25, 92.17]       8.47      0
+P12      val (leak)      199   2301    92.46%    [87.94, 95.38]       9.04      0
+P15      test (clean)    300   2200    84.33%    [79.79, 88.01]       4.56      0
+P17      test (clean)    300   2200    79.00%    [74.04, 83.23]       7.29      0
+P21      val (leak)      200   2300    95.50%    [91.67, 97.61]       6.24      0
+P26      val (leak)      200   2300    92.50%    [88.00, 95.40]       7.61      0
+P35      test (clean)    300   2200    94.67%    [91.51, 96.69]       6.36      0
+P39      val (leak)      200   2300    97.50%    [94.28, 98.93]       5.50      0
+P48      test (clean)    300   2200    92.33%    [88.76, 94.84]       7.91      0
+P49      test (clean)    300   2200    86.67%    [82.35, 90.05]       8.65      0
+all 10 folds: per-signer coverage mean 90.34%, sd 5.69 points (sample sd), min 79.00%; mean of per-signer mean set size 7.16; signers below 85%: 2 of 10
+5 test-signer folds (clean): per-signer coverage mean 87.40%, sd 6.28 points (sample sd), min 79.00%; mean of per-signer mean set size 6.96; signers below 85%: 2 of 5
+5 val-signer folds (leak): per-signer coverage mean 93.28%, sd 3.44 points (sample sd), min 88.44%; mean of per-signer mean set size 7.37; signers below 85%: 0 of 5
+
+alpha = 0.20  (target coverage 80%, flag line 75%)
+held-out fold type         n  n cal  coverage     95% Wilson CI  mean size  empty
+P5       val (leak)      199   2301    77.39%    [71.09, 82.65]       2.55      0
+P12      val (leak)      199   2301    82.91%    [77.07, 87.51]       2.56      0
+P15      test (clean)    300   2200    72.00%    [66.67, 76.78]       2.02      0
+P17      test (clean)    300   2200    67.33%    [61.84, 72.39]       2.23      0
+P21      val (leak)      200   2300    85.50%    [79.95, 89.71]       2.06      0
+P26      val (leak)      200   2300    80.50%    [74.46, 85.39]       2.38      0
+P35      test (clean)    300   2200    89.00%    [84.95, 92.06]       2.32      0
+P39      val (leak)      200   2300    93.50%    [89.20, 96.16]       2.10      0
+P48      test (clean)    300   2200    84.33%    [79.79, 88.01]       2.55      0
+P49      test (clean)    300   2200    73.67%    [68.41, 78.33]       2.34      3
+all 10 folds: per-signer coverage mean 80.61%, sd 8.09 points (sample sd), min 67.33%; mean of per-signer mean set size 2.31; signers below 75%: 3 of 10
+5 test-signer folds (clean): per-signer coverage mean 77.27%, sd 9.04 points (sample sd), min 67.33%; mean of per-signer mean set size 2.29; signers below 75%: 3 of 5
+5 val-signer folds (leak): per-signer coverage mean 83.96%, sd 6.12 points (sample sd), min 77.39%; mean of per-signer mean set size 2.33; signers below 75%: 0 of 5
+
+Comparable with conformal_g2.py: none of these numbers, by design. There the quantile came from the 1,000 val clips
+only (n = 1000); here a test-signer fold calibrates on the 1,000 val clips plus the other 4 test signers (n = 2200), so
+its coverage and set sizes are expected to differ. Only the code path is shared, and a check below confirms that, with
+the val-only calibration set, it reproduces conformal_g2.py's pooled coverage counts (1361, 1263, 1080 of 1,500).
+
+SELF-CHECKS
+PASS  the held-out signer's clips are never in its own calibration set (all folds, all alphas), and n cal = clips of the others
+PASS  10 folds = 10: 5 val signers and 5 test signers, P13 not a fold
+PASS  no clip_id appears in both the val and the test-signer data
+PASS  shared code path with the val-only calibration set reproduces conformal_g2.py's pooled coverage counts
+PASS  every fold has n clips = the signer's clip count
+
+SHA256
+  d5a605a975a8110205511b6d2c840e80a41b1b534cfa6197b9ff104a1d0c219b  data\features_val_calib.npz
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  3493cee76ccc63266811d03e042eeced7d2502a9ce046836c4b6dbd608e0c418  data\calibration_val.json
+  21312c2c7f6e8e0f99bb8794346c219087f94b6b6a409a8644d70a3ae41e7d76  demo\conformal_loso.py
+  96fdaa34d6e4a9b30d997b009fb6b5c4969bd18580dd33dcc264d463ce876160  demo\conformal_g2.py
+  52c860685acd7ec6cdb3e308d3a4e288bc06d6093692f5344f00bf9bb53b9bf6  demo\enrol_features_test_signers.py
+  1a7b1efcae86e4abafe3287350c7799c1e24f77be2a73b5e86bd98d49a3a6028  demo\reliability_eval.py

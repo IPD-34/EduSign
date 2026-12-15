@@ -302,6 +302,20 @@ Output: `demo\results_conformal_g2.txt`.
 
 Imports from `demo\`: `calibrate_val.py`, `enrol_features_test_signers.py`, `reliability_eval.py`, `dataset_local.py`.
 
+**`conformal_loso.py`**: EXPLORATORY leave-one-signer-out conformal; the G2 verdict is not affected. Pools the 1,000 val clips and the 1,500 test-signer clips; for each of the 10 signers with at least 100 clips, the quantile is taken on all other signers and the held-out signer is evaluated, with the method of `conformal_g2.py` (T from `data\calibration_val.json`, score `1 - p[true class]`, pure rule, alpha 0.05, 0.10, 0.20). The 5 val-signer folds are marked, because T was fitted on those clips; the 5 test-signer folds are clean. Prints per signer coverage (Wilson interval) and mean set size, then mean, standard deviation and minimum of the per-signer coverage. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\conformal_loso.py
+```
+
+Options: none.
+
+Inputs: `data\features_val_calib` and `data\features_test_signers` (npz format), `data\calibration_val.json`.
+
+Output: `demo\results_conformal_loso.txt`.
+
+Imports from `demo\`: `conformal_g2.py`, `enrol_features_test_signers.py`, `reliability_eval.py`.
+
 ## Test-signer clips and candidate scoring
 
 **`extract_test_signers.py`**: Downloads 1,500 clips and extracts their landmarks: 300 for each of the 5 test signers with the most clips (ties: smaller Participant ID), random with seed 42, no gloss twice for one signer, none of the 300 clips of `data\test_sample.csv` (needs internet). Resumable per clip. Nothing is scored.
