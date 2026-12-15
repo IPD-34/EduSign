@@ -322,6 +322,34 @@ Inputs: `data\features_test_signers` (npz format) and the released weights. Outp
 
 Imports from `demo\`: `enrol_sweep.py`, `enrol_pilot.py`, `reliability_eval.py`.
 
+**`val_features.py`**: Computes the 256-d encoder features of the 1,000 validation-signer clips (the same code path as `val_logits.py`, plus the forward hook of `enrol_features_test_signers.py`; released weights, CPU, float64, batches of 50). Needed because the saved val file holds only logits. Checks that its logits equal the saved ones exactly and that top-1 is 660 of 1,000. Run it twice: the second run checks that the saved file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\val_features.py
+```
+
+Options: `--vocab PATH` (default: `vocab.json` in your Downloads folder; its SHA256 must be `e51cd6905f751676d843a4b7b040194c24675df7301aaa0d2c832157839d09db`).
+
+Inputs: `data\val_calib\sample.csv`, the landmarks in `data\val_calib\poses\`, `data\features_val_calib` (npz format, for the comparison), `vocab.json`.
+
+Output: `data\features_val_calib_feats` (npz format; keys `feats`, `clip_id`, `signer`). These stay local and are never committed, because they derive from participants' faces.
+
+Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`, `enrol_features_test_signers.py`, `val_logits.py`.
+
+**`unlabeled_norm.py`**: EXPLORATORY, DEVELOPMENT SIGNERS ONLY; no decision. Label-free signer normalisation of the saved 256-d features, with the frozen FC. The reference mean and std come from the 1,000 val clips only. For each of the 5 test signers, N unlabeled clips (N 10, 20, 50, 100; 10 draws) give the signer's mean (variant A: shift to the reference mean) and, for N 50 and 100 only, std (variant B: shift and rescale); evaluation is on the signer's other clips. Reports baseline and adapted top-1 and top-5 and the paired difference with 95% bootstrap intervals over clips, per signer and pooled. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\unlabeled_norm.py
+```
+
+Options: none.
+
+Inputs: `data\features_test_signers` and `data\features_val_calib_feats` (npz format), `data\features_val_calib` (npz format), the released weights.
+
+Output: `demo\results_unlabeled_norm.txt`.
+
+Imports from `demo\`: `enrol_g1.py`, `enrol_pilot.py`, `reliability_eval.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
