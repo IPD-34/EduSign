@@ -392,6 +392,20 @@ Output: `demo\results_mirror_tta.txt` and `data\mirror_tta_progress\`. The progr
 
 Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`, `enrol_g1.py`, `handedness_diag.py`.
 
+**`extract_sealed_signers.py`**: SEALED, EXTRACTION ONLY. Downloads and extracts landmarks for the 6 test signers not used elsewhere (P6, P9, P18, P22, P42, P47): 300 clips each, random with seed 42, no gloss twice per signer, none of the clips already extracted for the other sets. Same structure, storage (raw landmarks; the model input is only shape-checked, not saved) and self-checks as `extract_test_signers.py`, resumable per clip. The model is never loaded: no features, logits, accuracy or other model-dependent numbers are computed for these clips, and they stay that way until the sealed evaluation. Writes the index only if all self-checks pass.
+
+```powershell
+.venv\Scripts\python.exe demo\extract_sealed_signers.py
+```
+
+Options: `--vocab PATH` (path to `vocab.json`; the default is in the user's Downloads folder).
+
+Inputs: `data\csv\test.csv`, `data\test_sample.csv`, `vocab.json`, the clip lists of the other extracted sets (for the overlap check).
+
+Output: `data\sealed_signers_index.csv` (clip id, signer, gloss, class index) and `data\sealed_signers\` (videos and landmarks). These stay local and are never committed or shared, because the videos show participants' faces.
+
+Imports from `demo\`: `download_test.py`, `extract_val_calib.py`, `dataset_local.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
