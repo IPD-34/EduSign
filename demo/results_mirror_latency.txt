@@ -1,0 +1,36 @@
+LATENCY OF THE LIVE RECOGNISER, DEFAULT AND --mirror, ON THE 163 DEMO CLIPS
+
+CPU: 13th Gen Intel(R) Core(TM) i5-13420H (12 logical processors); torch 2.14.1+cpu, float64, CPU, single process, torch threads 8
+163 clips, 163 with a hand (the others return 'no sign detected' without running the model and are not timed); 3 warm-up clips discarded; 3 repeats
+default: calibration.json {'temperature': 1.9847993508825934, 'min_coverage': 0.382, 'conf_threshold': 0.3685571024228167}
+--mirror: calibration_val_mirror.json {'temperature': 1.797464749219735, 'min_coverage': 0.524, 'conf_threshold': 0.5598735598782504}
+Not timed: camera, MediaPipe landmark extraction, file loading.
+
+time per clip, ms                           mode       measurements   median     mean      p95
+(i) model forward only                      default             489    121.0    124.0    147.1
+(i) model forward only                      --mirror            489    242.4    248.9    289.9
+(i) model forward only                      ratio                       2.00     2.01     1.97
+(ii) preprocessing + forward + calibration  default             489    125.0    128.1    148.4
+(ii) preprocessing + forward + calibration  --mirror            489    249.8    255.8    294.5
+(ii) preprocessing + forward + calibration  ratio                       2.00     2.00     1.98
+
+ACCURACY ON THE 163 CLIPS
+These clips are not an unseen-signer test (some are from the training split), so accuracy here is not evidence.
+mode       clips           top-1           top-5
+default      163  123/163 75.46%  146/163 89.57%
+--mirror     163  120/163 73.62%  150/163 92.02%
+
+PASS  163 clips (required 163), 163 distinct landmark files
+PASS  live_v2's mirror logits on 20 P15 clips reproduce the saved V2 logits of mirror_tta.py: maximum absolute difference 1.1e-13 (required < 1e-9)
+PASS  every repeat gives the same top-5 words in both modes
+
+SHA256
+  2243cfcd4d6a4c95ffc7facd0aa8a28f5d0056a54c99d6e8374c158e272f31be  data\round_trip_results.csv
+  2eb0d7fcdd92acea6fdb7b7c3a2636b24a4f10cadb1e05cf169b9aa7b5c9e3dc  data\calibration_val_mirror.json
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  76e20ab5c2b1db8a9c7a7867c6c132026e40fb81cb85557bd0d91cf614cc1a3c  demo\mirror_latency.py
+  dd054018c6f626c8f0ce6781f1f1d3209a2c85c4e917cb2fbae723f8eebae1bf  demo\live_v2.py
+  cf687d52442c4b3a5bc4836c0850a4a90ffb70219cd12a6b5c1c96b2ef029fb0  demo\mirror_tta.py
+  ec6baa8de598f2e17d859726f6c54521909d2738b5b6cabaa8b06f80d49a06e1  demo\calibration.json
+  b5bd68ebe12cf06a334aa94cb511251cc21d0bfe46c0b796381d5dd13ac4c6ac  demo\dataset_local.py
+  66980497a5bbff02c0ad9906f15fa91459d9a99c4ba541c47fa1b6e195d1c685  demo\model_local.py

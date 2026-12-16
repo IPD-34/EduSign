@@ -136,7 +136,9 @@ Options: `--camera N` (default 0); `--signer NAME --target WORD` (together) appe
 .venv\Scripts\python.exe demo\live_v2.py
 ```
 
-Options: `--camera N`, `--signer NAME --target WORD`, `--skeleton-only`, `--quality-gate` (off by default).
+Options: `--camera N`, `--signer NAME --target WORD`, `--skeleton-only`, `--quality-gate` (off by default), `--mirror` (off by default).
+
+With `--mirror` the logits are the mean of those for the landmarks and for their mirror image (as in `mirror_tta.py`), and the calibration is `data\calibration_val_mirror.json` (written by `mirror_calibrate.py`); if that file is missing the script stops, it never uses `calibration.json` instead. Without the flag nothing changes. Attempts logged with `--signer` and `--target` do not record which mode was used.
 
 **`replay.py`**: Replays one clip of `data\demo_words.csv` with its landmarks and shows the model's answer. q or Esc closes, r replays.
 
@@ -431,6 +433,18 @@ Inputs: `data\features_val_calib` and `data\features_test_signers` (npz format),
 Output: `demo\results_mirror_calibrate.txt`, `data\calibration_val_mirror.json` and `data\mirror_calib_progress\`. The `data\` outputs stay local and are never committed. `demo\calibration.json` and `data\calibration_val.json` are only read.
 
 Imports from `demo\`: `calibrate_val.py`, `conformal_g2.py`, `mirror_tta.py`, `mirror_confirm.py`, `dataset_local.py`, `reliability_eval.py`.
+
+**`mirror_latency.py`**: Times the recogniser of `live_v2.py` with and without `--mirror` on the 163 demo clips (model forward only, and preprocessing + forward + calibration; camera and MediaPipe not timed), and lists top-1 and top-5 for both. Those clips are not an unseen-signer test, so the accuracy is not evidence. First checks that the mirror logits of 20 P15 clips match the saved ones. The first run writes the results file; a second run leaves it and checks that the accuracy numbers are the same. Takes about 6 minutes per run.
+
+```powershell
+.venv\Scripts\python.exe demo\mirror_latency.py
+```
+
+Inputs: `data\round_trip_results.csv`, `data\manasi_landmarks\`, `demo\calibration.json`, `data\calibration_val_mirror.json`, the test-signer landmarks and the saved batches of `mirror_tta.py`.
+
+Output: `demo\results_mirror_latency.txt`.
+
+Imports from `demo\`: `live_v2.py`, `mirror_tta.py`, `dataset_local.py`, `round_trip.py`.
 
 ## Validation calibration
 

@@ -1,6 +1,6 @@
 """Webcam sign recognition, v2: explicit session loop and calibrated confidence.
 
-    python demo/live_v2.py [--camera 0] [--signer NAME --target WORD] [--skeleton-only] [--quality-gate]
+    python demo/live_v2.py [--camera 0] [--signer NAME --target WORD] [--skeleton-only] [--quality-gate] [--mirror]
 
 States: READY -> SPACE starts recording -> SPACE stops ("Analysing...") -> the result is shown and the
 loop returns to READY by itself. q or Esc exits from any state. The 15-frame warm-up runs once at start.
@@ -11,6 +11,8 @@ Only with --quality-gate, a recording whose hand coverage (share of frames with 
 "Hands lost - please retry" with the top-5 labelled low quality. Without it, v2 behaves like live.py.
 --skeleton-only hides the camera picture and draws the landmarks found so far (they lag the camera).
 With --signer and --target every attempt is appended to data/g4_log.csv.
+Only with --mirror (opt-in): the logits are the mean of those for the landmarks and for their mirror image (mirror_tta.mirror),
+and the calibration is data/calibration_val_mirror.json; without that file the script stops.
 """
 import argparse
 import csv
@@ -41,6 +43,7 @@ G4_LOG = DATA / "g4_log.csv"
 G4_COLUMNS = ["run", "signer", "target", "top1_hit", "top5_hit", "seconds_wait", "timestamp", "source",
               "coverage", "calibrated_conf"]
 CALIBRATION = Path(__file__).with_name("calibration.json")
+MIRROR_CALIBRATION = DATA / "calibration_val_mirror.json"     # for --mirror only
 WHITE, GREEN, YELLOW, RED, ORANGE = (255, 255, 255), (0, 255, 0), (0, 255, 255), (0, 0, 255), (0, 165, 255)
 READY, RECORDING, ANALYSING = "READY", "RECORDING", "ANALYSING"
 SPACE, ESC = 32, 27
@@ -109,13 +112,23 @@ def hand_coverage(landmarks_array):
     return float(landmarks_array[:, 33:75].any(axis=(1, 2)).mean())
 
 
-def sign_scores(landmarks_array, temperature=1.0):
+def sign_logits(landmarks_array, mirror=False):
+    """(1, classes) logits; with mirror, the mean of the original and the mirrored landmarks' logits."""
+    model, _ = load_model()
+    with torch.no_grad():
+        logits = model(preprocess(landmarks_array).unsqueeze(0))
+        if mirror:
+            from mirror_tta import mirror as mirror_landmarks
+            logits = (logits + model(preprocess(mirror_landmarks(landmarks_array)).unsqueeze(0))) / 2
+    return logits
+
+
+def sign_scores(landmarks_array, temperature=1.0, mirror=False):
     """NO_SIGN, or the top-5 as (word, softmax(logits / temperature)); at 1.0 this is sign_to_text."""
     if not has_hand(landmarks_array):
         return NO_SIGN
-    model, glosses = load_model()
-    with torch.no_grad():
-        probs = torch.softmax(model(preprocess(landmarks_array).unsqueeze(0)) / temperature, dim=1)[0]
+    _, glosses = load_model()
+    probs = torch.softmax(sign_logits(landmarks_array, mirror) / temperature, dim=1)[0]
     order = torch.argsort(probs, descending=True)[:5]
     return [(glosses[i], float(probs[i])) for i in order.tolist()]
 
@@ -189,7 +202,8 @@ def log_attempt(signer, target, top5, seconds, path=G4_LOG, source="live", cover
 class Recording:
     """Frames go in; a worker thread turns each one into (543, 2) landmarks, in order."""
 
-    def __init__(self, calibration=None):
+    def __init__(self, calibration=None, mirror=False):
+        self.mirror = mirror
         self.temperature = calibration["temperature"] if calibration else 1.0
         self.queue = queue.Queue()
         self.landmarks = []
@@ -235,14 +249,14 @@ class Recording:
         if self.error:
             raise self.error
         landmarks = np.array(self.landmarks) if self.landmarks else np.zeros((0, 543, 2))
-        top5 = sign_scores(landmarks, self.temperature)
+        top5 = sign_scores(landmarks, self.temperature, self.mirror)
         return {"top5": top5, "landmarks": landmarks, "coverage": hand_coverage(landmarks),
                 "conf": None if top5 == NO_SIGN else top5[0][1],
                 "seconds": time.perf_counter() - self.stopped_at}
 
 
 def capture_loop(read, read_key, show, once=False, max_frames=MAX_BUFFER, on_result=None, calibration=None,
-                 quality_gate=False):
+                 quality_gate=False, mirror=False):
     """The capture path, for a webcam or a video file.
 
     read() -> (ok, BGR frame); read_key() -> key code; show(frame, [(text, colour)], latest landmarks).
@@ -272,7 +286,7 @@ def capture_loop(read, read_key, show, once=False, max_frames=MAX_BUFFER, on_res
                 return None
             if key == SPACE:
                 if state == READY:
-                    recording, state = Recording(calibration), RECORDING
+                    recording, state = Recording(calibration, mirror), RECORDING
                 elif state == RECORDING:
                     recording.stop()
                     state = ANALYSING            # SPACE is ignored while analysing
@@ -345,6 +359,8 @@ def main():
     parser.add_argument("--skeleton-only", action="store_true", help="hide the camera picture, draw landmarks")
     parser.add_argument("--quality-gate", action="store_true",
                         help="flag recordings with too few hand frames as low quality (off by default)")
+    parser.add_argument("--mirror", action="store_true",
+                        help="average the logits with those of the mirrored landmarks, using the mirror calibration (off by default)")
     args = parser.parse_args()
 
     on_result = None
@@ -359,7 +375,15 @@ def main():
             log_attempt(signer, target, result["top5"], result["seconds"],
                         coverage=result["coverage"], conf=result["conf"] if calibration else None)
 
-    calibration = load_calibration()
+    if args.mirror:
+        calibration = load_calibration(MIRROR_CALIBRATION)
+        if calibration is None:
+            sys.exit(f"--mirror needs {MIRROR_CALIBRATION} (write it with demo/mirror_calibrate.py); "
+                     f"calibration.json is not used instead")
+        import mirror_tta  # noqa: F401  fail now, not after the first recording
+        print(f"mirror averaging on, {MIRROR_CALIBRATION.name}")
+    else:
+        calibration = load_calibration()
     if calibration:
         print("calibration:", ", ".join(f"{k} {v:.4g}" for k, v in calibration.items()))
     else:
@@ -380,7 +404,8 @@ def main():
     try:
         if warm_up(camera, args.skeleton_only):
             capture_loop(camera.read, lambda: cv2.waitKey(1) & 0xFF, show, on_result=on_result,
-                         calibration=calibration, quality_gate=args.quality_gate)
+                         calibration=calibration, quality_gate=args.quality_gate,
+                         mirror=args.mirror)
     except KeyboardInterrupt:
         print("interrupted")
     finally:
