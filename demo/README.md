@@ -420,6 +420,18 @@ Output: `demo\results_mirror_confirm.txt` and `data\mirror_confirm_progress\`. T
 
 Imports from `demo\`: `mirror_tta.py`, `handedness_diag.py`, `handedness_wrist.py`, `dataset_local.py`, `extract_val_calib.py`, `reliability_eval.py`.
 
+**`mirror_calibrate.py`**: calibration on the mirror-averaged (V2) logits; numbers only, no pass/fail gate, nothing is confirmed. Computes the mirrored logits of the 1,000 val clips, checks that 50 of them rescored without mirroring match the saved logits, fits T and the two thresholds on the val V2 logits with `calibrate_val.py`'s own function, then reports out-of-sample ECE and split-conformal coverage on the 5 test signers, the 6 sealed signers and all 11, next to the original-logits pipeline with `calibration_val.json`. Saves every 100 clips, so a stopped run resumes. Run it twice: the second run checks that the results file has the same hash. Needs `mirror_tta.py` and `mirror_confirm.py` to have run.
+
+```powershell
+.venv\Scripts\python.exe demo\mirror_calibrate.py
+```
+
+Inputs: `data\features_val_calib` and `data\features_test_signers` (npz format), the val landmarks, the saved batches in `data\mirror_tta_progress\` and `data\mirror_confirm_progress\`, `data\sealed_signers_index.csv`, `data\calibration_val.json`.
+
+Output: `demo\results_mirror_calibrate.txt`, `data\calibration_val_mirror.json` and `data\mirror_calib_progress\`. The `data\` outputs stay local and are never committed. `demo\calibration.json` and `data\calibration_val.json` are only read.
+
+Imports from `demo\`: `calibrate_val.py`, `conformal_g2.py`, `mirror_tta.py`, `mirror_confirm.py`, `dataset_local.py`, `reliability_eval.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.

@@ -1,0 +1,94 @@
+CALIBRATION ON THE MIRROR-AVERAGED (V2) LOGITS (numbers only; no pass/fail gate, nothing is confirmed here)
+
+V2 = (original logits + mirrored logits) / 2, mirror_tta.mirror on the raw landmarks, unchanged preprocess. Fit set: the 1,000 val clips (signers P5, P12, P13, P21, P26, P39).
+Largest absolute difference between the val mirrored logits computed here and mirror_tta.py's saved ones: 0.
+
+TEMPERATURE AND VAL ACCURACY
+T (calibrate_val.fit on val V2 logits): 1.797464749219735
+T old (calibration_val.json, original logits): 1.9432105288925263
+val, 1000 clips         top-1    top-5
+original               66.00%   88.70%
+V2                     70.30%   92.90%
+
+ECE, 15 bins (none of these clips is used in fitting)
+group                  clips   original, T=1  original, old T   V2, T=1  V2, new T
+test (5 signers)        1500          0.2302           0.0504    0.1960     0.0585
+sealed (6 signers)      1800          0.2201           0.0335    0.1917     0.0278
+pooled (11 signers)     3300          0.2246           0.0375    0.1937     0.0329
+
+SPLIT CONFORMAL (score 1 - p[true]; q = the ceil((n+1)(1-alpha))-th smallest of the n = 1000 val scores; pure rule, empty sets allowed)
+coverage intervals: 95% bootstrap, clips resampled (2000 resamples, seed 42)
+
+pipeline                  alpha    k          q
+original logits, T old     0.05  951   0.995633
+original logits, T old     0.10  901   0.980083
+original logits, T old     0.20  801   0.904640
+V2 logits, T new           0.05  951   0.991498
+V2 logits, T new           0.10  901   0.962359
+V2 logits, T new           0.20  801   0.870002
+
+group                  alpha  pipeline                 coverage [95% CI]            mean size  empty
+test (5 signers)        0.05  original logits, T old   90.73% [89.33, 92.20]            11.16      0
+test (5 signers)        0.05  V2 logits, T new         89.87% [88.33, 91.33]             6.66      0
+test (5 signers)        0.10  original logits, T old   84.20% [82.27, 86.07]             4.29      0
+test (5 signers)        0.10  V2 logits, T new         82.60% [80.73, 84.53]             2.83      0
+test (5 signers)        0.20  original logits, T old   72.00% [69.80, 74.20]             1.70      9
+test (5 signers)        0.20  V2 logits, T new         73.93% [71.60, 76.13]             1.45     17
+sealed (6 signers)      0.05  original logits, T old   92.00% [90.78, 93.17]            12.87      0
+sealed (6 signers)      0.05  V2 logits, T new         90.94% [89.67, 92.22]             7.69      0
+sealed (6 signers)      0.10  original logits, T old   84.28% [82.61, 86.00]             4.68      0
+sealed (6 signers)      0.10  V2 logits, T new         82.22% [80.50, 83.94]             2.97      1
+sealed (6 signers)      0.20  original logits, T old   71.33% [69.22, 73.39]             1.71     28
+sealed (6 signers)      0.20  V2 logits, T new         72.56% [70.50, 74.72]             1.44     43
+pooled (11 signers)     0.05  original logits, T old   91.42% [90.45, 92.36]            12.09      0
+pooled (11 signers)     0.05  V2 logits, T new         90.45% [89.45, 91.46]             7.22      0
+pooled (11 signers)     0.10  original logits, T old   84.24% [83.03, 85.52]             4.51      0
+pooled (11 signers)     0.10  V2 logits, T new         82.39% [81.09, 83.70]             2.91      1
+pooled (11 signers)     0.20  original logits, T old   71.64% [70.12, 73.12]             1.70     37
+pooled (11 signers)     0.20  V2 logits, T new         73.18% [71.70, 74.70]             1.44     60
+
+PER-SIGNER COVERAGE AT alpha = 0.10
+signer  set      clips  original logits, T old       mean size  V2 logits, T new             mean size
+P6      sealed     300  73.33% [68.33, 78.00]             5.78  78.00% [73.33, 82.33]             3.26
+P9      sealed     300  81.33% [76.67, 85.67]             4.59  82.67% [78.00, 86.67]             2.85
+P15     test       300  80.33% [75.99, 84.67]             3.33  74.67% [69.67, 79.67]             2.47
+P17     test       300  75.00% [70.00, 79.67]             5.16  79.33% [74.67, 83.67]             2.97
+P18     sealed     300  83.00% [78.67, 87.01]             5.14  77.67% [72.66, 82.33]             3.20
+P22     sealed     300  79.00% [74.33, 83.33]             5.70  74.67% [69.67, 79.34]             3.46
+P35     test       300  93.00% [90.33, 95.67]             3.59  89.67% [86.00, 93.00]             2.73
+P42     sealed     300  93.00% [90.00, 95.67]             3.84  87.67% [84.00, 91.33]             2.81
+P47     sealed     300  96.00% [93.67, 98.00]             3.06  92.67% [89.67, 95.67]             2.26
+P48     test       300  89.33% [85.67, 92.67]             4.34  86.33% [82.33, 90.00]             2.92
+P49     test       300  83.33% [79.00, 87.67]             5.02  83.00% [78.67, 87.00]             3.06
+
+THRESHOLDS (calibrate_val.fit's rules on the val clips)
+                old (calibration_val.json)  new (calibration_val_mirror.json)
+temperature     1.9432105288925263          1.797464749219735
+min_coverage    0.453                       0.524
+conf_threshold  0.4862870460167455          0.5598735598782504
+
+PASS  rescoring 50 val clips without mirror reproduces the saved val logits: maximum absolute difference 1.1e-13 (required < 1e-9)
+PASS  V2 logits built here reproduce the pooled line of results_mirror_tta.txt (10 development signers, 2498 clips): baseline top-1 62.57%, gain +3.88
+PASS  V2 logits of the sealed clips reproduce the pooled top-1 gain of results_mirror_confirm.txt: +2.8889
+PASS  mirroring twice returns the original landmarks exactly (every val clip)
+PASS  clip counts: val 1000, test 1500, sealed 1800, pooled 3300; test 5, sealed 6 and pooled 11 signers
+PASS  no sealed or test clip (nor any of the 300 test clips) is used in fitting: T, thresholds and quantiles use the val clips only
+PASS  T > 0: T = 1.797464749219735
+PASS  calibrate_val.fit on the original val logits reproduces data\calibration_val.json
+PASS  the ECE uses 15 bins
+PASS  the original pipeline on the test signers at alpha 0.10 gives results_conformal_g2.txt's 84.20% and mean size 4.29
+
+SHA256 (the hash of this results file is printed on the console and recorded in RESULTS_LOG.md)
+  2eb0d7fcdd92acea6fdb7b7c3a2636b24a4f10cadb1e05cf169b9aa7b5c9e3dc  data\calibration_val_mirror.json
+  d5a605a975a8110205511b6d2c840e80a41b1b534cfa6197b9ff104a1d0c219b  data\features_val_calib.npz
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  23548639dacfa51f80dfd4660b45ce8c02b2bba4aacb12659fdf15c027cd68a7  data\sealed_signers_index.csv
+  3493cee76ccc63266811d03e042eeced7d2502a9ce046836c4b6dbd608e0c418  data\calibration_val.json
+  232144b7a29469569fa6377890a486eb3b38802c41c24b46ef8270d680f5806f  demo\mirror_calibrate.py
+  cf687d52442c4b3a5bc4836c0850a4a90ffb70219cd12a6b5c1c96b2ef029fb0  demo\mirror_tta.py
+  820fa612aeba74d7e1377de8d58b133a8086697c6f8996a7291dce6929340f20  demo\mirror_confirm.py
+  494e1f52f8f60dcdf2f57777f512267537c9500c3e86386c100e69e723410db6  demo\calibrate_val.py
+  96fdaa34d6e4a9b30d997b009fb6b5c4969bd18580dd33dcc264d463ce876160  demo\conformal_g2.py
+  1a7b1efcae86e4abafe3287350c7799c1e24f77be2a73b5e86bd98d49a3a6028  demo\reliability_eval.py
+  b5bd68ebe12cf06a334aa94cb511251cc21d0bfe46c0b796381d5dd13ac4c6ac  demo\dataset_local.py
+  9b839002a9f37649cd53e2c0197cbd06243394727f5f57ea337bbec951a79d9a  demo\live.py
