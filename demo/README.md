@@ -406,6 +406,20 @@ Output: `data\sealed_signers_index.csv` (clip id, signer, gloss, class index) an
 
 Imports from `demo\`: `download_test.py`, `extract_val_calib.py`, `dataset_local.py`.
 
+**`mirror_confirm.py`**: PRE-REGISTERED CONFIRMATION, SEALED SIGNERS. Scores the 1,800 clips of the 6 sealed test signers on the original and the mirrored landmarks, using the functions of `mirror_tta.py`, and reports variant V2 only (mean of the two logits) against the baseline: top-1 and top-5 with 95% paired bootstrap intervals, per signer and pooled, and for the left-lean signers (wrist rule) against the others. The primary pass rule is a constant in the script, fixed before any sealed clip was scored: pooled top-1 gain of at least 2.0 points with the lower bound above 0. No clip or signer is excluded. It first checks `vocab.json`, the index and that the pipeline reproduces the saved results of 50 P15 clips. Each batch of 50 clips is saved, so a stopped run resumes. Run it twice: the second run checks that the results file has the same hash.
+
+```powershell
+.venv\Scripts\python.exe demo\mirror_confirm.py
+```
+
+Options: `--vocab PATH` (path to `vocab.json`), `--part I/N` (score only every N-th of the 36 batches, starting at I, then stop; run without it to report).
+
+Inputs: the landmarks in `data\sealed_signers\poses\`, `data\sealed_signers_index.csv`, `data\features_test_signers` and `data\test_signers\poses\` (for the reproduction check), `vocab.json`, the released weights.
+
+Output: `demo\results_mirror_confirm.txt` and `data\mirror_confirm_progress\`. The progress folder stays local and is never committed, because it derives from participants' faces.
+
+Imports from `demo\`: `mirror_tta.py`, `handedness_diag.py`, `handedness_wrist.py`, `dataset_local.py`, `extract_val_calib.py`, `reliability_eval.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
