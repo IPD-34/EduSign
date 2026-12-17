@@ -348,3 +348,13 @@ MigrationBackup/
 
 # Ionide (cross platform F# VS Code tools) working folder
 .ionide/
+
+# Recogniser data, weights, recordings and secrets: never commit
+data/
+weights/
+*.mp4
+*.npz
+*.npy
+gdrive_auth/
+.env
+client_secret*.json

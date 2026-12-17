@@ -138,7 +138,7 @@ Options: `--camera N` (default 0); `--signer NAME --target WORD` (together) appe
 
 Options: `--camera N`, `--signer NAME --target WORD`, `--skeleton-only`, `--quality-gate` (off by default), `--mirror` (off by default).
 
-With `--mirror` the logits are the mean of those for the landmarks and for their mirror image (as in `mirror_tta.py`), and the calibration is `data\calibration_val_mirror.json` (written by `mirror_calibrate.py`); if that file is missing the script stops, it never uses `calibration.json` instead. Without the flag nothing changes. Attempts logged with `--signer` and `--target` do not record which mode was used.
+With `--mirror` the logits are the mean of those for the landmarks and for their mirror image (as in `mirror_tta.py`), and the calibration is `demo\calibration_mirror.json` (a copy of `data\calibration_val_mirror.json`, written by `mirror_calibrate.py`); if that file is missing the script stops, it never uses `calibration.json` instead. Without the flag nothing changes. Attempts logged with `--signer` and `--target` do not record which mode was used.
 
 **`replay.py`**: Replays one clip of `data\demo_words.csv` with its landmarks and shows the model's answer. q or Esc closes, r replays.
 
@@ -446,6 +446,20 @@ Output: `demo\results_mirror_latency.txt`.
 
 Imports from `demo\`: `live_v2.py`, `mirror_tta.py`, `dataset_local.py`, `round_trip.py`.
 
+**`freeze_v1.py`**: Records recogniser v1 without changing it. Writes `demo\RECOGNISER_V1.md` (file hashes and sizes, the three calibration files and which mode loads each, versions, run commands, the files `live_v2.py` loads, known gaps) and the golden logits of 20 demo clips (original and mirror-averaged), the reference for a later ONNX parity check. Neither is overwritten if a new run differs. `--verify` recomputes everything, prints OK or the differences, and exits 1 on a mismatch.
+
+```powershell
+.venv\Scripts\python.exe demo\freeze_v1.py
+```
+
+Options: `--verify`.
+
+Inputs: the released weights, `vocab.json`, the calibration files, `data\round_trip_results.csv`, `data\manasi_landmarks\`, saved logits used as a check (`data\features_eval300`, the mirror confirmation batches, `data\round_trip_full.csv`).
+
+Output: `demo\RECOGNISER_V1.md` and `data\v1_golden_logits` (npz format, local, never committed).
+
+Imports from `demo\`: `live_v2.py`, `mirror_tta.py`, `model_local.py`, `enrol_features_test_signers.py`, `round_trip.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
@@ -571,6 +585,56 @@ SELECTION RULE (per word, up to 5 clips):
   2. If still under 5, fill in the same order, now allowing repeat signers.
   A word with fewer than 5 clips keeps what exists. rank = order of picking.
 ```
+
+## Clean install
+
+Windows, PowerShell, from the repository root. Python 3.10.20 and the package versions below are those of the venv that recogniser v1 was frozen with (made with uv 0.11.29). These steps have not been run from scratch on a second machine. Do not use the root `requirements.txt`: it belongs to the original baselines and lists other versions.
+
+1. Create the venv (needs [uv](https://docs.astral.sh/uv/)):
+
+```powershell
+uv venv --python 3.10.20 .venv
+```
+
+2. Install the packages:
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe absl-py==2.5.1 attrs==26.1.0 certifi==2026.11.20 cffi==2.1.1 charset-normalizer==3.5.3 colorama==0.4.6 contourpy==1.3.2 cycler==0.12.1 filelock==4.1.0 flatbuffers==25.12.19 fonttools==4.65.0 fsspec==2026.9.0 idna==3.22 jax==0.6.2 jaxlib==0.6.2 Jinja2==3.1.6 kiwisolver==1.5.1 MarkupSafe==3.0.4 matplotlib==3.10.9 mediapipe==0.10.21 ml_dtypes==0.5.4 mpmath==1.3.0 networkx==3.4.2 numpy==1.26.4 opencv-contrib-python==4.11.0.86 opencv-python==4.11.0.86 opt_einsum==3.4.0 packaging==26.4 pillow==12.3.0 protobuf==4.25.9 pycparser==3.11 pyparsing==3.3.3 python-dateutil==3.0.0 remotezip==0.12.6 requests==2.34.2 scipy==1.15.3 sentencepiece==0.2.3 setuptools==84.2.1 six==1.17.0 sounddevice==0.5.6 sympy==1.14.0 torch==2.14.1 tqdm==4.70.1 typing_extensions==4.16.0 tzdata==2026.6 urllib3==2.8.0
+```
+
+3. Weights: from the official ASL Citizen release `checkpoints_v1`, https://github.com/microsoft/ASL-citizen-code/releases/tag/checkpoints_v1 . Download `stgcn_weights.zip` and unzip `ASL_citizen_stgcn_weights.pt` into `weights\`. Check the hash:
+
+```powershell
+Get-FileHash weights\ASL_citizen_stgcn_weights.pt -Algorithm SHA256
+```
+
+Expected: `b08d84afb5a0fdf4c723fd7be2db897b2490a921ccf538cff1b345f905934d68`
+
+4. `data\gloss_list.txt`: neither it nor `vocab.json` is tracked in git, so build it. The first command downloads only the CSV files of the official ASL Citizen zip (internet needed), the second writes the list:
+
+```powershell
+.venv\Scripts\python.exe demo\list_zip.py
+```
+
+```powershell
+.venv\Scripts\python.exe demo\build_gloss_list.py
+```
+
+Expected SHA256 of `data\gloss_list.txt` (Windows line endings): `ba5f46a586b16d23ee74f344a011135b7185f1257ae8d00d756bf8fb685ae1f6`
+
+5. Run (a webcam is needed). Default mode, mirror off:
+
+```powershell
+.venv\Scripts\python.exe demo\live_v2.py
+```
+
+Mirror averaging:
+
+```powershell
+.venv\Scripts\python.exe demo\live_v2.py --mirror
+```
+
+The calibration files are in git: `demo\calibration.json` (default, val-fitted) and `demo\calibration_mirror.json` (`--mirror`). `demo\calibration_old_test300.json` is the superseded default. Do not run `calibrate.py` in a frozen copy: it overwrites `demo\calibration.json` with values fitted on the test clips.
 
 ## What must exist beforehand
 

@@ -12,7 +12,7 @@ Only with --quality-gate, a recording whose hand coverage (share of frames with 
 --skeleton-only hides the camera picture and draws the landmarks found so far (they lag the camera).
 With --signer and --target every attempt is appended to data/g4_log.csv.
 Only with --mirror (opt-in): the logits are the mean of those for the landmarks and for their mirror image (mirror_tta.mirror),
-and the calibration is data/calibration_val_mirror.json; without that file the script stops.
+and the calibration is demo/calibration_mirror.json; without that file the script stops.
 """
 import argparse
 import csv
@@ -43,7 +43,7 @@ G4_LOG = DATA / "g4_log.csv"
 G4_COLUMNS = ["run", "signer", "target", "top1_hit", "top5_hit", "seconds_wait", "timestamp", "source",
               "coverage", "calibrated_conf"]
 CALIBRATION = Path(__file__).with_name("calibration.json")
-MIRROR_CALIBRATION = DATA / "calibration_val_mirror.json"     # for --mirror only
+MIRROR_CALIBRATION = Path(__file__).with_name("calibration_mirror.json")     # for --mirror only
 WHITE, GREEN, YELLOW, RED, ORANGE = (255, 255, 255), (0, 255, 0), (0, 255, 255), (0, 0, 255), (0, 165, 255)
 READY, RECORDING, ANALYSING = "READY", "RECORDING", "ANALYSING"
 SPACE, ESC = 32, 27
@@ -378,7 +378,7 @@ def main():
     if args.mirror:
         calibration = load_calibration(MIRROR_CALIBRATION)
         if calibration is None:
-            sys.exit(f"--mirror needs {MIRROR_CALIBRATION} (write it with demo/mirror_calibrate.py); "
+            sys.exit(f"--mirror needs {MIRROR_CALIBRATION} (a copy of data/calibration_val_mirror.json, written by demo/mirror_calibrate.py); "
                      f"calibration.json is not used instead")
         import mirror_tta  # noqa: F401  fail now, not after the first recording
         print(f"mirror averaging on, {MIRROR_CALIBRATION.name}")
