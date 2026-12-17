@@ -492,6 +492,46 @@ Output: `demo\results_onnx_parity.txt` and `data\onnx_timing.json` (local).
 
 Imports from `demo\`: `export_onnx.py`, `freeze_v1.py`, `live_v2.py`, `mirror_tta.py`, `model_local.py`, `round_trip.py`.
 
+**`preprocess_np.py`**: Numpy-only reference for the preprocessing in front of the ST-GCN, for the browser port: `preprocess(raw)` and `preprocess_mirrored(raw)` take raw landmarks `(T, 75, 2)` and return `(2, 128, 27)` float32. It is imported, not run. The steps, constants and edge cases are written out in `demo\PREPROCESS_SPEC.md`.
+
+**`make_fixtures.py`**: Writes `demo\preprocess_fixture.json`: four SYNTHETIC inputs (seed 12345, nothing from any dataset) with the expected outputs of both functions, as test vectors for the port.
+
+```powershell
+.venv\Scripts\python.exe demo\make_fixtures.py
+```
+
+Takes no arguments.
+
+Imports from `demo\`: `preprocess_np.py`.
+
+**`preprocess_parity.py`**: Checks `preprocess_np.py` against the real torch path on the 163 demo clips (original and mirrored) and the fixtures, that the face points are ignored, and runs the ONNX model on numpy-preprocessed golden clips against the golden logits (tolerance 1e-3).
+
+```powershell
+.venv\Scripts\python.exe demo\preprocess_parity.py
+```
+
+Takes no arguments.
+
+Inputs: `data\round_trip_results.csv`, `data\manasi_landmarks\`, the golden logits (`data\v1_golden_logits`, npz format), `weights\stgcn_v1.onnx`, `demo\preprocess_fixture.json`.
+
+Output: `demo\results_preprocess_parity.txt`.
+
+Imports from `demo\`: `export_onnx.py`, `live_v2.py`, `mirror_tta.py`, `preprocess_np.py`, `round_trip.py`.
+
+**`export_raw75.py`**: For testing the JavaScript port (`web\`): writes the raw `(T, 75, 2)` landmarks and the `preprocess_np.py` outputs of the 20 golden clips to `data\web_check\`. LOCAL ONLY: real dataset landmarks, never committed.
+
+```powershell
+.venv\Scripts\python.exe demo\export_raw75.py
+```
+
+Takes no arguments.
+
+Inputs: `data\round_trip_results.csv`, `data\manasi_landmarks\`. Output: `data\web_check\`.
+
+Imports from `demo\`: `preprocess_np.py`, `round_trip.py`.
+
+The port is `web\js\preprocess.js`; `cd web; node --test` checks it against the synthetic fixtures and, when `data\web_check\` exists, the 20 real clips (limit 1e-5). See `web\README.md`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.

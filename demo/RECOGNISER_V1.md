@@ -28,8 +28,7 @@ Written by `demo/freeze_v1.py`; check with `python demo/freeze_v1.py --verify`. 
 | `data/calibration_val_mirror.json` | 104 | `2eb0d7fcdd92acea6fdb7b7c3a2636b24a4f10cadb1e05cf169b9aa7b5c9e3dc` |
 | `demo/live_v2.py` | 18172 | `31713129d0699b108fe130729c4bebd4d862dce358b54e73a38f2e96db4d9778` |
 | `demo/mirror_tta.py` | 15111 | `cf687d52442c4b3a5bc4836c0850a4a90ffb70219cd12a6b5c1c96b2ef029fb0` |
-| `demo/freeze_v1.py` | 14753 | `cbaf8084e760b845b233e40b17cb67ca43dc84639cdd1120d2416ab56f0b4b86` |
-| `.gitignore` | 6499 | `c071d1345a4215460e5cc551f84872ff97d2c43d86497acf52e90e3590304c88` |
+| `demo/freeze_v1.py` | 14714 | `bfcff7604fc59cf073affbc44750ed892473ba785e3aafbee12ccf9b1bfaf4b8` |
 
 `vocab.json` is not read by `live_v2.py`: it reads `data/gloss_list.txt`, which holds the same words in the same order.
 

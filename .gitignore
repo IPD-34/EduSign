@@ -358,3 +358,9 @@ weights/
 gdrive_auth/
 .env
 client_secret*.json
+
+# Browser port: installed packages, model files and local data: never commit
+web/node_modules/
+web/models/
+web/data/
+data/web_check/

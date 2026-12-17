@@ -178,8 +178,7 @@ def build():
             (CAL_VAL, "not loaded (source of calibration.json)"), (CAL_VAL_MIRROR, "not loaded (source of calibration_mirror.json)"),
             (CAL_OLD, "not loaded: SUPERSEDED default, fitted on the 300 test clips")]
     values = {p: read(p) for p, _ in cals}
-    main_files = [model_local.WEIGHTS, VOCAB, model_local.GLOSS_FILE, CAL_DEFAULT, CAL_MIRROR, CAL_OLD, CAL_VAL, CAL_VAL_MIRROR, DEMO / "live_v2.py", DEMO / "mirror_tta.py", DEMO / "freeze_v1.py",
-                  ROOT / ".gitignore"]
+    main_files = [model_local.WEIGHTS, VOCAB, model_local.GLOSS_FILE, CAL_DEFAULT, CAL_MIRROR, CAL_OLD, CAL_VAL, CAL_VAL_MIRROR, DEMO / "live_v2.py", DEMO / "mirror_tta.py", DEMO / "freeze_v1.py"]
 
     t = ["# Recogniser v1 (frozen record)", "", "Written by `demo/freeze_v1.py`; check with `python demo/freeze_v1.py --verify`. It records, it does not change anything.",
          "", "**Default mode = mirror OFF.** Mirror averaging is opt-in (`--mirror`).", "", "## Run", "", "```powershell",
