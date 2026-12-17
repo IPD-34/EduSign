@@ -2,11 +2,13 @@
     python demo/p5_score.py [--vocab PATH] [--repeat-check]
 Input: every *.npz in data/p5_in/ with keys x float32 (N,2,128,27), clip_id, gloss, split ("val"/"train"),
 signer. x is already preprocessed: it is only cast to float64, never renormalised or padded.
-Calibrated p = softmax(logits / T)[class of the clip's own gloss], T from demo/calibration.json,
+Calibrated p = softmax(logits / T)[class of the clip's own gloss], T from demo/calibration_old_test300.json
+(the old T, on purpose: every P5 chunk must use the same one),
 class index = position in vocab.json.
 Each chunk is scored once. With --repeat-check it is scored twice (two independent passes) and the two
 CSVs must have the same hash. Each pass is saved per chunk in data/p5_progress/ (p and predicted class
 only, no landmarks), so a stopped run resumes.
+A run stops if saved progress or an existing p5_candidates.csv was made with another T.
 Input files are only read.
 """
 import argparse
@@ -27,7 +29,7 @@ DATA = DEMO.parent / "data"
 IN = DATA / "p5_in"
 PROGRESS = DATA / "p5_progress"
 OUT = DATA / "p5_candidates.csv"
-CALIBRATION = DEMO / "calibration.json"
+CALIBRATION = DEMO / "calibration_old_test300.json"   # the old T, on purpose: one T for all chunks
 VOCAB = Path.home() / "Downloads" / "vocab.json"
 VOCAB_SHA256 = "e51cd6905f751676d843a4b7b040194c24675df7301aaa0d2c832157839d09db"
 KEYS = ("x", "clip_id", "gloss", "split", "signer")
@@ -119,12 +121,59 @@ def check_inputs(paths, vocab):
     return tables
 
 
+def settings_for(temperature):
+    """What a progress file's stamp is made of, apart from its chunk."""
+    from model_local import WEIGHTS
+    return f"{VOCAB_SHA256} {temperature!r} {BATCH} ".encode() + hashlib.sha256(WEIGHTS.read_bytes()).digest()
+
+
+def check_same_temperature(paths, tables, temperature):
+    """Stops if saved progress or an existing CSV was not made with this T. Writes nothing."""
+    settings = settings_for(temperature)
+    chunks = {path.stem: path for path in paths}
+    saved_p = {}                                        # clip_id -> p, from progress confirmed at this T
+    files = [f for f in sorted(PROGRESS.glob("*_pass*.npz")) if not f.name.endswith(".tmp.npz")]
+    for saved in files:
+        stem, stamp, _ = saved.stem.rsplit("_", 2)
+        chunk = chunks.get(stem)
+        same_stamp = chunk is not None and stamp == hashlib.sha256(settings + chunk.read_bytes()).hexdigest()[:16]
+        with np.load(saved) as z:
+            if "temperature" in z.files:
+                if float(z["temperature"]) != temperature:
+                    stop(f"{saved.name} was scored with T = {float(z['temperature'])!r} ({z['calibration']}), this run uses "
+                         f"T = {temperature!r}; not resuming or overwriting")
+            elif not same_stamp:        # written before T was stored: only the filename stamp can confirm it
+                stop(f"cannot confirm that {saved.name} was scored with T = {temperature!r} (it stores no T, and its stamp "
+                     f"does not match: other T or weights, or its chunk changed or is gone); not resuming or overwriting")
+            if same_stamp:
+                saved_p.update(zip(tables[chunk]["clip_id"], z["p"].tolist()))
+    print(f"T guard: {len(files)} progress files agree with T = {temperature!r}")
+    if not OUT.exists():
+        return
+    meta = OUT.with_name("p5_candidates_meta.json")
+    if meta.exists():
+        made = json.loads(meta.read_text(encoding="utf-8"))
+        if made["temperature"] != temperature:
+            stop(f"{OUT.name} was made with T = {made['temperature']!r} ({made['calibration']}), this run uses "
+                 f"T = {temperature!r}; not overwriting it")
+        if made["csv_sha256"] == hashlib.sha256(OUT.read_bytes()).hexdigest():
+            print(f"T guard: {OUT.name} was made with the same T ({meta.name})")
+            return
+    with open(OUT, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    bad = [r for r in rows if r["clip_id"] not in saved_p or not abs(float(r["p"]) - saved_p[r["clip_id"]]) < 1e-9]
+    if bad:
+        stop(f"cannot confirm that {OUT.name} was made with T = {temperature!r}: {len(bad)} of {len(rows)} rows do not match "
+             f"the saved progress; not overwriting it")
+    print(f"T guard: all {len(rows)} rows of {OUT.name} match progress scored with the same T")
+
+
 def score(paths, tables, vocab, temperature, pass_number):
     """{chunk path: (p of the clip's own word, predicted class)}, saved per chunk."""
     import torch
-    from model_local import WEIGHTS, build_model
+    from model_local import build_model
     index = {word: i for i, word in enumerate(vocab)}
-    settings = f"{VOCAB_SHA256} {temperature!r} {BATCH} ".encode() + hashlib.sha256(WEIGHTS.read_bytes()).digest()
+    settings = settings_for(temperature)
     model, results = None, {}
     for number, path in enumerate(paths, 1):
         stamp = hashlib.sha256(settings + path.read_bytes()).hexdigest()[:16]
@@ -150,7 +199,8 @@ def score(paths, tables, vocab, temperature, pass_number):
             results[path] = (np.array(p, np.float64), np.array(pred, np.int64))
             PROGRESS.mkdir(exist_ok=True)
             temporary = saved.with_name(saved.stem + ".tmp.npz")
-            np.savez(temporary, p=results[path][0], pred=results[path][1])
+            np.savez(temporary, p=results[path][0], pred=results[path][1],
+                     temperature=temperature, calibration=CALIBRATION.name)
             temporary.replace(saved)
             seconds = time.perf_counter() - started
             status, timing = "scored", f" in {seconds:.1f}s, {len(p) / seconds:.1f} clips/s"
@@ -205,8 +255,8 @@ def main():
     parser.add_argument("--repeat-check", action="store_true",
                         help="score every chunk twice and check that both give the same CSV hash")
     args = parser.parse_args()
-    vocab = load_vocab(args.vocab)
     temperature = load_temperature()
+    vocab = load_vocab(args.vocab)
     IN.mkdir(parents=True, exist_ok=True)
     paths = sorted(IN.glob("*.npz"))
     if not paths:
@@ -215,6 +265,7 @@ def main():
     from model_local import load_gloss_list
     if load_gloss_list() != vocab:
         stop("data/gloss_list.txt (the model's class order) differs from vocab.json")
+    check_same_temperature(paths, tables, temperature)
     print(RULE)
 
     first = score(paths, tables, vocab, temperature, 1)
@@ -242,6 +293,9 @@ def main():
     temporary = OUT.with_name(OUT.name + ".tmp")
     temporary.write_bytes(blob)
     temporary.replace(OUT)
+    OUT.with_name("p5_candidates_meta.json").write_text(json.dumps(
+        {"temperature": temperature, "calibration": CALIBRATION.name, "csv_sha256": hashlib.sha256(blob).hexdigest()}, indent=2) + "\n",
+        encoding="utf-8")
 
     short = sorted(word for word, n in per_word.items() if n < PER_WORD)
     print(f"\nwords covered: {len(per_word)} of {len(vocab)}")

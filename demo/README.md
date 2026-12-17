@@ -562,7 +562,7 @@ Outputs: `data\features_test_signers` (npz format; keys `feats`, `logits`, `true
 
 Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`, `round_trip.py`.
 
-**`p5_score.py`**: Scores the preprocessed clips in `data\p5_in\` and picks up to 5 clips per word. The calibrated probability is that of the clip's own word, using the temperature in `demo\calibration.json`. Prints seconds and clips per second for each scored chunk.
+**`p5_score.py`**: Scores the preprocessed clips in `data\p5_in\` and picks up to 5 clips per word. The calibrated probability is that of the clip's own word, using the temperature in `demo\calibration_old_test300.json`. Prints seconds and clips per second for each scored chunk.
 
 ```powershell
 .venv\Scripts\python.exe demo\p5_score.py
@@ -570,7 +570,9 @@ Imports from `demo\`: `dataset_local.py`, `live.py`, `reliability_eval.py`, `rou
 
 Options: `--vocab PATH` (default: `vocab.json` in your Downloads folder; its SHA256 is checked), `--repeat-check` (off by default; with it every chunk is scored twice and the two CSVs must have the same hash).
 
-Inputs: the npz chunk files in `data\p5_in\` (keys `x`, `clip_id`, `gloss`, `split`, `signer`), `vocab.json`, `demo\calibration.json`, the released weights, and `data\gloss_list.txt` (must equal `vocab.json`).
+Inputs: the npz chunk files in `data\p5_in\` (keys `x`, `clip_id`, `gloss`, `split`, `signer`), `vocab.json`, `demo\calibration_old_test300.json`, the released weights, and `data\gloss_list.txt` (must equal `vocab.json`).
+
+P5 uses the old temperature (T = 1.9848, `demo\calibration_old_test300.json`) on purpose, not the val-fitted one that live recognition now uses: `chunk_000` was scored with it, and the `p` values of different chunks are ranked together, so all of them must use one T. The script prints the T and file name at the start, stores them with the progress files and in `data\p5_candidates_meta.json`, and stops instead of resuming or overwriting if saved progress or the existing CSV was made with another T or cannot be confirmed.
 
 Outputs: `data\p5_candidates.csv` (columns `gloss`, `rank`, `clip_id`, `p`, `split`, `signer`; no landmarks) and `data\p5_progress\` (per-chunk probabilities and predicted classes, so a stopped run resumes). These stay local and are never committed, because they derive from participants' faces. The chunk files in `data\p5_in\` are only read.
 
