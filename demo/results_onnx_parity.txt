@@ -1,0 +1,55 @@
+ONNX PARITY (G4) AND ONNX RUNTIME LATENCY, RECOGNISER V1
+
+CPU: 13th Gen Intel(R) Core(TM) i5-13420H (12 logical processors)
+Python 3.10.20, torch 2.14.1, onnx 1.22.0, onnxruntime 1.23.2, onnxscript 0.7.2, numpy 1.26.4, protobuf 4.25.9
+ONNX file (weights\stgcn_v1.onnx, holds the released weights, not committed):
+  input: pose ['batch', 2, 128, 27] tensor(float)
+  output: logits ['batch', 2731] tensor(float)
+  opset 17, exported by demo\export_onnx.py (torch.export based exporter); CPUExecutionProvider
+
+PARITY. d = ONNX logits - PyTorch float64 logits (unless the row says otherwise); G4 passes when max |d| <= 0.001.
+max |dp1| = largest difference in the calibrated probability of the reference's top-1 word, T = 1.9432105288925263 (demo\calibration.json).
+Clips: (a) 20, (b) 163.
+
+set                                                    max |d|   mean |d|     top-1 top-5 set   max |dp1|   G4
+(a) 20 golden, default                                0.000111   1.37e-05     20/20     20/20    1.66e-06   PASS
+(a) 20 golden, V2, one batch-2 call                   8.96e-05   1.02e-05     20/20     20/20    2.07e-06   PASS
+(a) 20 golden, V2, two calls                          8.96e-05   1.02e-05     20/20     20/20    2.07e-06   PASS
+(b) 163 demo clips, default                           0.000136   1.32e-05   163/163   163/163    2.27e-06   PASS
+
+G4 (logit tolerance 0.001): PASS
+
+Where the difference comes from (diagnostic, not part of G4; the last column applies the same 1e-3):
+set                                                    max |d|   mean |d|     top-1 top-5 set   max |dp1|   G4
+ONNX float32 vs PyTorch float32, 163 default          0.000122   1.25e-05   163/163   163/163    1.97e-06   PASS
+ONNX float32 vs PyTorch float32, 20 V2                7.25e-05   9.06e-06     20/20     20/20    2.11e-06   PASS
+PyTorch float32 vs PyTorch float64, 163 default       7.03e-05   6.84e-06   163/163   163/163     9.6e-07   PASS
+PyTorch float32 vs PyTorch float64, 20 V2             3.97e-05   5.89e-06     20/20     20/20     6.2e-07   PASS
+
+LATENCY, model only, ms. ONNX Runtime: float32, 3 warm-up calls, then 163 clips x 3 repeats per line; measured 2026-12-17 20:17 on mains power.
+intra-op threads     batch     n    median      mean       p95
+1                        1   489      95.9      97.6     111.2
+1                        2   489     179.9     188.5     242.0
+default                  1   489      48.1      48.2      50.9
+default                  2   489      76.3      77.4      84.4
+('default' = onnxruntime's own choice. batch 2 = original and mirrored clip in one call.)
+
+PyTorch for comparison, copied from demo\results_mirror_latency.txt (columns: mode, n, median, mean, p95; default = one batch-1 call, --mirror = two batch-1 calls):
+CPU: 13th Gen Intel(R) Core(TM) i5-13420H (12 logical processors); torch 2.14.1+cpu, float64, CPU, single process, torch threads 8
+(i) model forward only                      default             489    121.0    124.0    147.1
+(i) model forward only                      --mirror            489    242.4    248.9    289.9
+
+SELF-CHECKS
+PASS  weights SHA256 equals demo/RECOGNISER_V1.md
+PASS  ONNX file loads with input 'pose' and output 'logits'
+PASS  PyTorch default and V2 logits equal data\v1_golden_logits.npz (max abs diff 0 and 0, < 1e-9)
+PASS  V2 through one batch-2 call agrees with two separate calls (max abs diff 0)
+PASS  clip counts: golden 20, demo 163
+
+SHA256
+  b08d84afb5a0fdf4c723fd7be2db897b2490a921ccf538cff1b345f905934d68  weights\ASL_citizen_stgcn_weights.pt
+  f3e961b0b2c9267ec2662efcf39a977718d768a5868e5dd95b18fc850cb0d6d0  weights\stgcn_v1.onnx
+  651764006e3a43c68bb23b9f05d466d014e8fc42f9d625b4618f75958c5005fd  demo\export_onnx.py
+  798e8ce093ec43c151bbb0efb0c1b90ebc350fb3ba6b708a67def7327c8fd86a  demo\onnx_parity.py
+  779d16785dc4ddb6567719b86833ac19ea19d631589a21e5929aea73ffcc8bf8  data\v1_golden_logits.npz
+  a6b83dff5e9f3ca1736ba5420ebcdb73adf37338f68eef713196b4a059d957e6  demo\results_mirror_latency.txt

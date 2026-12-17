@@ -460,6 +460,38 @@ Output: `demo\RECOGNISER_V1.md` and `data\v1_golden_logits` (npz format, local, 
 
 Imports from `demo\`: `live_v2.py`, `mirror_tta.py`, `model_local.py`, `enrol_features_test_signers.py`, `round_trip.py`.
 
+**`export_onnx.py`**: Exports the frozen ST-GCN to `weights\stgcn_v1.onnx` (float32, input `pose` (batch, 2, 128, 27), output `logits` (batch, 2731), opset 17, `torch.export` based exporter; the older TorchScript one fails on the pooling size in `st_gcn.py`). The graph is the model only: preprocessing and mirroring stay outside. It stops if the weights differ from `RECOGNISER_V1.md` or the ONNX file already exists. The file holds the released weights, so it stays in `weights\` and is never committed.
+
+The export needs extra packages. Keep the pins: newer `onnx` releases pull in a `protobuf` that breaks MediaPipe.
+
+```powershell
+uv pip install --python .venv\Scripts\python.exe onnx==1.22.0 onnxruntime==1.23.2 onnxscript==0.7.2 onnx-ir==1.2.0 protobuf==4.25.9 numpy==1.26.4
+```
+
+```powershell
+.venv\Scripts\python.exe demo\export_onnx.py
+```
+
+Takes no arguments.
+
+Inputs: the released weights, `demo\RECOGNISER_V1.md`, `data\gloss_list.txt`. Output: `weights\stgcn_v1.onnx`.
+
+Imports from `demo\`: `model_local.py`.
+
+**`onnx_parity.py`**: Gate G4: compares ONNX Runtime (CPU, float32) with the PyTorch float64 reference on the 20 golden clips (default and mirror-averaged) and the 163 demo clips, tolerance 1e-3 on logits, and times the ONNX model with 1 intra-op thread and the default. Latency is measured once, only on mains power, and reused on reruns, so the results file is the same each time.
+
+```powershell
+.venv\Scripts\python.exe demo\onnx_parity.py
+```
+
+Takes no arguments.
+
+Inputs: `weights\stgcn_v1.onnx`, `data\round_trip_results.csv`, `data\manasi_landmarks\`, the golden logits (`data\v1_golden_logits`, npz format), `demo\calibration.json`, `demo\results_mirror_latency.txt`.
+
+Output: `demo\results_onnx_parity.txt` and `data\onnx_timing.json` (local).
+
+Imports from `demo\`: `export_onnx.py`, `freeze_v1.py`, `live_v2.py`, `mirror_tta.py`, `model_local.py`, `round_trip.py`.
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
