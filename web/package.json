@@ -1,1 +1,1 @@
-{"type":"module","private":true}
+{"type":"module","private":true,"dependencies":{"onnxruntime-web":"^1.31.1"}}

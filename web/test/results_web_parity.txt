@@ -1,0 +1,63 @@
+WEB PARITY: web/js/model.js WITH onnxruntime-web (wasm) IN NODE AGAINST THE PYTHON GOLDEN VALUES
+
+Node v24.18.0, onnxruntime-web 1.31.1
+SHA256 web/models/stgcn_v1.onnx: f3e961b0b2c9267ec2662efcf39a977718d768a5868e5dd95b18fc850cb0d6d0 (equals results_onnx_parity.txt)
+SHA256 web/js/model.js: 20ab1cc33da72a8ac185d04411b24a1e99bb2efaa7819901f39efb6b46b8a7e3
+SHA256 web/js/preprocess.js: 14acd999bbf4224db07477c97b3f133fd04f424f393db7a2477862acfc14cdf8
+SHA256 web/test/model_parity.mjs: c529912ded9ddfc603da62adf13dc924f7a1f5aebe8837d9076fbf6ce969f233
+
+Limits: logits max abs difference < 0.001 (G4), confidence < 0.0001; top-1 word, top-5 set and Unsure flag identical.
+Python side: logits are data/v1_golden_logits.npz (PyTorch float64); confidence and Unsure come from live_v2.py's functions.
+mode      max |logit|    max |conf|   top-1  top-5 set   Unsure same   unsure
+default       1.11e-4       1.09e-6   20/20      20/20         20/20     8/20   PASS
+mirror        1.05e-4       2.23e-6   20/20      20/20         20/20     9/20   PASS
+
+Per clip (differences JS - Python; clip = row of the golden list)
+clip    T  mode    max |logit|      |conf|  JS uns.  Py uns.  top-1 top-5 set
+   0   67  default     1.10e-4     1.63e-8    false    false    yes       yes
+   1   44  default     8.71e-5     3.48e-7     true     true    yes       yes
+   2   30  default     7.69e-5     2.31e-8     true     true    yes       yes
+   3   80  default     5.77e-5     2.22e-7    false    false    yes       yes
+   4   84  default     1.11e-4     5.58e-8    false    false    yes       yes
+   5   67  default     4.51e-5     2.09e-7    false    false    yes       yes
+   6   38  default     8.37e-5     1.06e-6     true     true    yes       yes
+   7   34  default     3.81e-5     1.71e-7     true     true    yes       yes
+   8   30  default     7.08e-5     9.18e-7    false    false    yes       yes
+   9   58  default     7.90e-5     4.60e-8    false    false    yes       yes
+  10   20  default     4.99e-5     8.13e-7     true     true    yes       yes
+  11   53  default     6.90e-5     1.09e-6    false    false    yes       yes
+  12   50  default     5.95e-5     6.78e-8    false    false    yes       yes
+  13   95  default     1.01e-4     2.26e-7     true     true    yes       yes
+  14   72  default     4.30e-5     5.62e-7     true     true    yes       yes
+  15   83  default     1.04e-4    1.49e-11    false    false    yes       yes
+  16   32  default     5.16e-5     1.53e-7     true     true    yes       yes
+  17  162  default     8.13e-5     3.80e-8    false    false    yes       yes
+  18   50  default     8.06e-5     6.50e-9    false    false    yes       yes
+  19   69  default     7.96e-5     1.55e-7    false    false    yes       yes
+   0   67  mirror      6.91e-5     5.83e-9    false    false    yes       yes
+   1   44  mirror      4.68e-5     1.16e-6     true     true    yes       yes
+   2   30  mirror      6.00e-5     9.03e-8     true     true    yes       yes
+   3   80  mirror      3.93e-5     1.70e-7    false    false    yes       yes
+   4   84  mirror      7.48e-5     3.62e-8    false    false    yes       yes
+   5   67  mirror      3.97e-5     3.32e-7     true     true    yes       yes
+   6   38  mirror      6.30e-5     2.23e-6     true     true    yes       yes
+   7   34  mirror      3.67e-5     2.08e-7     true     true    yes       yes
+   8   30  mirror      5.50e-5     5.58e-7    false    false    yes       yes
+   9   58  mirror      4.65e-5     3.41e-7    false    false    yes       yes
+  10   20  mirror      3.55e-5     4.45e-7     true     true    yes       yes
+  11   53  mirror      4.46e-5     3.24e-7    false    false    yes       yes
+  12   50  mirror      5.32e-5     1.61e-8    false    false    yes       yes
+  13   95  mirror      6.22e-5     6.56e-7     true     true    yes       yes
+  14   72  mirror      4.65e-5     5.23e-8     true     true    yes       yes
+  15   83  mirror      1.05e-4    1.51e-11    false    false    yes       yes
+  16   32  mirror      3.37e-5     2.97e-7     true     true    yes       yes
+  17  162  mirror      5.78e-5     7.68e-8    false    false    yes       yes
+  18   50  mirror      5.15e-5     3.47e-8    false    false    yes       yes
+  19   69  mirror      6.31e-5     8.76e-8    false    false    yes       yes
+=== TIMING (not part of the hashed section) ===
+Node, wasm, this machine, not a browser. Model only (no preprocessing), milliseconds.
+CPU: 13th Gen Intel(R) Core(TM) i5-13420H (12 logical processors); wasm threads: 4 (onnxruntime-web's default here)
+3 warm-up calls, then 20 clips x 5 repeats per line. batch 2 = original and mirrored clip in one call.
+batch     n    median      mean       p95
+    1   100     155.3     156.5     168.4
+    2   100     430.7     451.2     581.4

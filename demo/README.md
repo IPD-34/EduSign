@@ -532,6 +532,20 @@ Imports from `demo\`: `preprocess_np.py`, `round_trip.py`.
 
 The port is `web\js\preprocess.js`; `cd web; node --test` checks it against the synthetic fixtures and, when `data\web_check\` exists, the 20 real clips (limit 1e-5). See `web\README.md`.
 
+**`export_golden_json.py`**: Python side of the JavaScript model check: writes `data\web_check\golden_logits.json` with the golden default and V2 logits of the 20 golden clips and `live_v2.py`'s own top-5, confidence and "Unsure" flag. LOCAL ONLY, never committed. Run `export_raw75.py` first.
+
+```powershell
+.venv\Scripts\python.exe demo\export_golden_json.py
+```
+
+Takes no arguments.
+
+Inputs: the golden logits (`data\v1_golden_logits`, npz format), `data\round_trip_results.csv`, `data\manasi_landmarks\`, `data\web_check\`, both calibration files, the released weights. Output: `data\web_check\golden_logits.json`.
+
+Imports from `demo\`: `live_v2.py`, `round_trip.py`.
+
+`web\js\model.js` runs the ONNX file with onnxruntime-web and applies `live_v2.py`'s decision rule; `cd web; node --test` checks it against these values and writes `web\test\results_web_parity.txt`. It needs `web\models\stgcn_v1.onnx` (a copy of `weights\stgcn_v1.onnx`) and `web\models\gloss_list.txt` (a copy of `data\gloss_list.txt`), both ignored by git, and the packages in `web\package.json` (`npm install` in `web\`, needs internet).
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.
