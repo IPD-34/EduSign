@@ -546,6 +546,24 @@ Imports from `demo\`: `live_v2.py`, `round_trip.py`.
 
 `web\js\model.js` runs the ONNX file with onnxruntime-web and applies `live_v2.py`'s decision rule; `cd web; node --test` checks it against these values and writes `web\test\results_web_parity.txt`. It needs `web\models\stgcn_v1.onnx` (a copy of `weights\stgcn_v1.onnx`) and `web\models\gloss_list.txt` (a copy of `data\gloss_list.txt`), both ignored by git, and the packages in `web\package.json` (`npm install` in `web\`, needs internet).
 
+**`export_py_landmarks_json.py`**: For comparing browser MediaPipe with Python MediaPipe: writes the Python landmarks `(T, 75, 2)` of 10 test clips (from the existing files, nothing is extracted again) to `data\web_check\py_landmarks\` and lists their videos in `data\web_check\videos_to_pick.txt`. LOCAL ONLY, never committed.
+
+```powershell
+.venv\Scripts\python.exe demo\export_py_landmarks_json.py
+```
+
+Takes no arguments.
+
+Inputs: `data\test_sample.csv`, `data\videos_test\`, `data\poses\`. Output: `data\web_check\`.
+
+The browser side is `web\extract.html`, served by `node web\serve.mjs` (127.0.0.1 only); `web\test\compare_landmarks.mjs` compares the two and writes `web\test\results_landmark_compare.txt`. Steps in `web\README.md`.
+
+**`export_py_landmarks_json.py --all`**: The same export for every clip with both a video in `data\videos_test\` and landmarks in `data\poses\`, to `data\web_check\py_landmarks_all\`; also creates the empty `data\web_check\browser_all\` for `web\batch.html`. Without `--all` the script does what it did before. LOCAL ONLY.
+
+```powershell
+.venv\Scripts\python.exe demo\export_py_landmarks_json.py --all
+```
+
 ## Validation calibration
 
 **`extract_val_calib.py`**: Downloads 1,000 clips of the 6 validation signers (about equal per signer, random with seed 42, none of the 300 test clips) and extracts their landmarks (6 download threads, 6 worker processes; needs internet). Resumable per clip.

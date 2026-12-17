@@ -1,0 +1,12 @@
+BROWSER MEDIAPIPE (@mediapipe/holistic, JavaScript) AGAINST PYTHON MEDIAPIPE LANDMARKS, POOLED
+
+clips compared: 10 of 10; clips whose T differs by more than 2 (excluded from differences): 0
+frames: Python 806, browser 806, aligned by index 806
+differences are absolute, in normalised image units (x / width, y / height), over frames where the part is detected in both
+
+  part     Python  browser    both  mean |dx|  mean |dy|  med |dx|  med |dy|
+  pose     100.0%   100.0%  100.0%     0.0105     0.0230    0.0059    0.0107
+  right     35.2%    33.9%   31.3%     0.0086     0.0213    0.0025    0.0051
+  left      30.3%    30.9%   28.3%     0.0115     0.0170    0.0047    0.0062
+  browser left hand against Python left: 0.0142 (228 frames); against the other hand: 0.1537 (186 frames): matches the SAME side (no swap)
+  browser right hand against Python right: 0.0149 (252 frames); against the other hand: 0.1515 (187 frames): matches the SAME side (no swap)

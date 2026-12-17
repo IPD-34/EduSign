@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Batch landmark extraction (local)</title>
+  <link rel="icon" href="favicon.ico">
+</head>
+<body>
+  <h1>MediaPipe Holistic landmarks from a folder of local videos</h1>
+  <p><strong>Keep this tab visible, in the foreground, and the laptop plugged in until it says it has finished.</strong>
+    A hidden or minimised tab is slowed down or paused by the browser.</p>
+  <p>Videos are only read, stay in this browser, and no frame is stored. Videos that already have a json file in the output
+    folder are skipped, so you can stop (close or reload the page) and resume.</p>
+  <p id="mode"></p>
+  <p><button id="pick-videos">1. Pick videos folder</button> <button id="pick-output">2. Pick output folder</button>
+    <input type="file" id="files" webkitdirectory multiple hidden></p>
+  <p><button id="start" disabled>3. Start</button></p>
+  <p><progress id="progress" value="0" max="1"></progress></p>
+  <pre id="status">pick the folders</pre>
+  <p id="failed-title">Failures: 0</p>
+  <ol id="failures"></ol>
+  <div id="stage"></div>
+  <script src="mediapipe/holistic.js"></script>
+  <script type="module" src="js/batch.js"></script>
+</body>
+</html>

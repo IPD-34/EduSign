@@ -1,0 +1,36 @@
+THE MODEL ON PYTHON LANDMARKS (a) AND ON BROWSER LANDMARKS (b), SAME 10 CLIPS
+
+10 clips is a small check of the two pipelines, not an accuracy measurement.
+SHA256 of the ONNX file: f3e961b0b2c9267ec2662efcf39a977718d768a5868e5dd95b18fc850cb0d6d0
+SHA256 of web/js/model.js: 20ab1cc33da72a8ac185d04411b24a1e99bb2efaa7819901f39efb6b46b8a7e3; web/js/preprocess.js: 14acd999bbf4224db07477c97b3f133fd04f424f393db7a2477862acfc14cdf8
+Calibration: demo/calibration.json (default) and demo/calibration_mirror.json (mirror). Logit differences are |a - b|.
+"hand detection differs": on at least one frame one pipeline detects a hand and the other does not (10 of 10 clips).
+
+set                                clips top-1 agree   top-5 of 5 mean |logit| max |logit| correct (a) correct (b)
+default, all clips                    10        8/10         4.10        2.533      20.936        5/10        5/10
+default, hand detection differs       10        8/10         4.10        2.533      20.936        5/10        5/10
+mirror, all clips                     10        9/10         3.70        3.597      26.001        5/10        5/10
+mirror, hand detection differs        10        9/10         3.70        3.597      26.001        5/10        5/10
+
+Per clip (conf = calibrated top-1 confidence, %)
+clip     mode      conf a  conf b  top-1  top-5  max |d|  ok a  ok b  hands≠
+clip_01  default    95.16   93.23    yes    4/5   10.704   yes   yes     yes
+clip_02  default    80.38   70.19    yes    4/5   10.699    no    no     yes
+clip_03  default    93.20   93.43    yes    5/5    4.875    no    no     yes
+clip_04  default    73.20   79.02    yes    5/5    2.410   yes   yes     yes
+clip_05  default    12.40   39.85     NO    3/5   20.936    no    no     yes
+clip_06  default    70.17   18.13    yes    2/5   14.367    no    no     yes
+clip_07  default    46.21   57.67    yes    4/5   11.334   yes   yes     yes
+clip_08  default    21.12   26.23     NO    5/5    5.971    no    no     yes
+clip_09  default    49.06   30.65    yes    4/5    3.717   yes   yes     yes
+clip_10  default    84.26   82.91    yes    5/5    3.480   yes   yes     yes
+clip_01  mirror     97.96   96.81    yes    4/5   15.491   yes   yes     yes
+clip_02  mirror     83.25   76.34    yes    4/5    6.787    no    no     yes
+clip_03  mirror     98.91   98.90    yes    5/5    4.440    no    no     yes
+clip_04  mirror     92.95   93.28    yes    4/5    2.512   yes   yes     yes
+clip_05  mirror     49.01    8.04     NO    0/5   26.001    no    no     yes
+clip_06  mirror     71.26   30.21    yes    4/5   12.349    no    no     yes
+clip_07  mirror     49.60   65.26    yes    3/5   15.806   yes   yes     yes
+clip_08  mirror     71.69   74.32    yes    4/5    5.937    no    no     yes
+clip_09  mirror     57.98   40.69    yes    4/5    3.710   yes   yes     yes
+clip_10  mirror     97.27   96.83    yes    5/5    3.894   yes   yes     yes

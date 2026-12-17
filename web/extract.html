@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Landmark extraction (local)</title>
+  <link rel="icon" href="favicon.ico">
+</head>
+<body>
+  <h1>MediaPipe Holistic landmarks from a local video</h1>
+  <p>The video stays in this browser. Only the landmark numbers are offered as a download. One video per page load: reload for the next one.</p>
+  <p><input type="file" id="file" accept="video/mp4"></p>
+  <p><progress id="progress" value="0" max="1"></progress></p>
+  <pre id="status">choose a video</pre>
+  <p><a id="download" hidden></a></p>
+  <video id="video" muted playsinline preload="auto" width="480"></video>
+  <script src="mediapipe/holistic.js"></script>
+  <script type="module" src="js/extract.js"></script>
+</body>
+</html>
