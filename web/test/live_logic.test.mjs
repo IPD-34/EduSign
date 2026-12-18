@@ -128,7 +128,7 @@ test("replay of the synthetic fixture frames: same raw array, same (2, 128, 27) 
 });
 
 // ---- the frame queue and the drain (live_v2.py: every frame goes in, a worker processes them in order)
-import { Diagnostics, FrameQueue, drain } from "../js/live_logic.js";
+import { CaptureGate, Diagnostics, FALLBACK_WARNING, FrameQueue, RecordingFlow, capMessage, captureCause, capturePlan, drain, firstWorking } from "../js/live_logic.js";
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -216,6 +216,189 @@ test("diagnostics: counts only; frames the browser presented between two callbac
   [80, 120, 100].forEach((ms) => d.onProcessed(ms));
   assert.equal(d.handed, 3);
   const line = d.line(30);
-  assert.match(line, /camera track 30\.0 fps \| callbacks 6 \| frames queued 5, skipped by the page 1, missed between callbacks 4 \| handed to MediaPipe 3 \| MediaPipe per frame mean 100 ms, max 120 ms/);
+  assert.match(line, /^capture path \(c\): callbacks .* \| camera track 30\.0 fps \| callbacks 6 \| frames queued 5, skipped by the page 1, missed between callbacks 4 \| handed to MediaPipe 3 \| MediaPipe per frame mean 100 ms, max 120 ms$/);
   assert.match(new Diagnostics().line(undefined), /not reported.*callbacks 0.*mean - ms, max - ms/);
+});
+
+// ---- capture in a worker: the gate that runs inside capture_worker.js, the choice of path, the counters
+test("gate: frames before start and after stop are dropped; the 234th frame is sent and ends the recording", () => {
+  const gate = new CaptureGate();
+  assert.deepEqual(gate.onFrame(), { send: false, full: false }, "before start");
+  gate.start();
+  const results = Array.from({ length: 300 }, () => gate.onFrame());
+  assert.equal(results.filter((r) => r.send).length, MAX_BUFFER);
+  assert.equal(results.findIndex((r) => r.full), MAX_BUFFER - 1, "the 234th camera frame is the last one");
+  assert.ok(results.slice(MAX_BUFFER).every((r) => !r.send), "nothing after the cap");
+  assert.equal(gate.sent, MAX_BUFFER);
+  gate.start();                                                       // a new recording starts again from zero
+  assert.equal(gate.onFrame().send, true);
+  assert.equal(gate.sent, 1);
+  gate.stop();
+  assert.deepEqual(gate.onFrame(), { send: false, full: false }, "after stop");
+});
+
+test("gate and queue: every camera frame between start and stop arrives once, in order", () => {
+  const gate = new CaptureGate();
+  const queue = new FrameQueue();
+  for (let frame = 0; frame < 20; frame++) {
+    if (frame === 5) gate.start();
+    if (frame === 17) gate.stop();
+    if (gate.onFrame().send) queue.push(frame);
+  }
+  assert.deepEqual(queue.items, Array.from({ length: 12 }, (_, i) => i + 5));
+});
+
+test("capture plan: (a) track transfer needs the processor in the worker, (b) readable transfer needs it on the page, (c) is always last", () => {
+  assert.deepEqual(capturePlan({ workerHasProcessor: true, mainHasProcessor: true }), ["track", "readable", "callback"]);
+  assert.deepEqual(capturePlan({ workerHasProcessor: false, mainHasProcessor: true }), ["readable", "callback"]);
+  assert.deepEqual(capturePlan({ workerHasProcessor: true, mainHasProcessor: false }), ["track", "callback"]);
+  assert.deepEqual(capturePlan({ workerHasProcessor: false, mainHasProcessor: false }), ["callback"]);
+  assert.deepEqual(capturePlan({}), ["callback"]);
+  assert.deepEqual(capturePlan({ workerHasProcessor: "function", mainHasProcessor: 1 }), ["callback"], "only true counts");
+  assert.match(FALLBACK_WARNING, /WILL BE DROPPED/);
+});
+
+test("path choice: the first path that works wins, in the order a, b, c; a later path is not tried once one worked", async () => {
+  const run = async (plan, works) => {
+    const tried = [];
+    const path = await firstWorking(plan, async (p) => { tried.push(p); return works[p]; });
+    return { path, tried };
+  };
+  const all = ["track", "readable", "callback"];
+  assert.deepEqual(await run(all, { track: true, readable: true }), { path: "track", tried: ["track"] });
+  assert.deepEqual(await run(all, { track: false, readable: true }), { path: "readable", tried: ["track", "readable"] });
+  assert.deepEqual(await run(all, { track: false, readable: false }), { path: "callback", tried: ["track", "readable"] });
+  assert.deepEqual(await run(["readable", "callback"], { readable: true }), { path: "readable", tried: ["readable"] });
+  assert.deepEqual(await run(["callback"], {}), { path: "callback", tried: [] }, "the callback path is never 'tried'");
+  assert.deepEqual(await run(all, { track: "yes", readable: 1 }), { path: "callback", tried: ["track", "readable"] }, "only true counts");
+});
+
+test("the cause text names the real errors and where MediaStreamTrackProcessor exists", () => {
+  const text = captureCause({
+    mainTypeof: "function", workerTypeof: "undefined", workerError: "",
+    attempts: { readable: { status: "failed", name: "DataCloneError", message: "could not be cloned" } },
+  });
+  assert.equal(text, [
+    "MediaStreamTrackProcessor: on the page function, in the worker undefined",
+    "(a) camera track transferred to the worker: not tried, MediaStreamTrackProcessor is not defined in the worker",
+    "(b) processor stream transferred to the worker: failed, DataCloneError: could not be cloned",
+  ].join("\n"));
+  const none = captureCause({ mainTypeof: "undefined", workerTypeof: undefined, workerError: "the worker did not start within 5 s" });
+  assert.match(none, /in the worker unknown \(the worker did not start\)\nworker: the worker did not start within 5 s\n/);
+  assert.match(none, /\(b\) .*: not tried, MediaStreamTrackProcessor is not defined on the page$/);
+  assert.match(captureCause({ mainTypeof: "function", workerTypeof: "function", attempts: { track: { status: "ok" } } }), /\(a\) .*: worked/);
+});
+
+test("diagnostics, worker paths: the worker's frames are the queued frames; missed callbacks are display only; the path is named", () => {
+  const d = new Diagnostics("track");
+  for (let i = 0; i < 150; i++) d.onWorkerFrame();
+  for (const presented of [10, 15, 20]) d.onCallback(presented);                      // few display callbacks, as in a busy page
+  assert.equal(d.workerFrames, 150);
+  assert.equal(d.captured, 150);
+  assert.equal(d.skipped, 0);
+  assert.equal(d.missed, 8);
+  d.onProcessed(80);
+  const tail = "camera track 30\\.0 fps \\| frames from the worker 150, queued 150 \\| display callbacks 3, missed between callbacks 8 \\(display only\\) \\| handed to MediaPipe 1 \\| MediaPipe per frame mean 80 ms, max 80 ms";
+  assert.match(d.line(30), new RegExp(`^capture path \\(a\\): camera track transferred to a worker thread \\| ${tail}$`));
+  const b = new Diagnostics("readable", "(a) failed: DataCloneError: x");
+  for (let i = 0; i < 150; i++) b.onWorkerFrame();
+  for (const presented of [10, 15, 20]) b.onCallback(presented);
+  b.onProcessed(80);
+  assert.match(b.line(30), new RegExp(`^capture path \\(b\\): MediaStreamTrackProcessor stream transferred to a worker thread \\| ${tail} \\| \\(a\\) failed: DataCloneError: x$`));
+});
+
+// ---- the state flow: queue while recording, MediaPipe only after the stop
+// A stand-in for the page's wiring: handle() is "MediaPipe" and records what it was given and when.
+function harness() {
+  const log = [];                                   // events in time order
+  const handled = [];
+  let drained = null;
+  const flow = new RecordingFlow({
+    beginProcessing: (recording, queue) => {
+      log.push("begin processing");
+      drained = drain(queue, {
+        stopped: () => flow.stopped,
+        wait: () => new Promise((resolve) => setTimeout(resolve, 1)),
+        handle: async (frame) => { log.push(`mediapipe ${frame}`); handled.push(frame); recording.addResult({}); },
+      });
+    },
+  });
+  return { flow, log, handled, done: () => drained };
+}
+
+test("flow: while recording frames are only queued; MediaPipe is not called before the stop", async () => {
+  const { flow, log, handled } = harness();
+  flow.start();
+  for (let i = 0; i < 40; i++) assert.equal(flow.accept(i), "queued");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(flow.queue.length, 40);
+  assert.equal(flow.recording.captured, 40);
+  assert.deepEqual(log, [], "no processing and no MediaPipe call yet");
+  assert.deepEqual(handled, []);
+});
+
+test("flow: after the stop the backlog is drained in order, then the frames that were still arriving, each once; then it ends", async () => {
+  const { flow, log, handled, done } = harness();
+  flow.start();
+  for (let i = 0; i < 30; i++) flow.accept(i);
+  assert.equal(flow.stop(), true);
+  assert.equal(flow.stop(), false, "a second stop does nothing: processing starts once");
+  assert.equal(log[0], "begin processing");
+  for (let i = 30; i < 35; i++) assert.equal(flow.accept(i), "queued", "the worker's last frames arrive after the stop");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  flow.finish();
+  assert.equal(flow.accept(99), "dropped", "nothing after every frame has arrived");
+  await done();
+  assert.deepEqual(handled, Array.from({ length: 35 }, (_, i) => i), "same order as the camera");
+  assert.equal(log.filter((e) => e === "begin processing").length, 1);
+  assert.equal(log.indexOf("begin processing"), 0, "before the stop nothing was logged");
+  assert.equal(flow.recording.processed, 35);
+  assert.equal(flow.queue.length, 0);
+});
+
+test("flow: the 234th frame answers 'full'; the stop with full=true marks the recording as capped and starts processing", async () => {
+  const { flow, handled, done } = harness();
+  flow.start();
+  const answers = [];
+  for (let i = 0; i < 234; i++) answers.push(flow.accept(i));
+  assert.equal(answers.filter((a) => a === "full").length, 1);
+  assert.equal(answers[233], "full");
+  assert.equal(flow.capped, false, "not capped until the caller stops it");
+  assert.equal(flow.stop(true), true);
+  assert.equal(flow.capped, true);
+  flow.finish();
+  await done();
+  assert.equal(handled.length, 234);
+  assert.deepEqual(handled, Array.from({ length: 234 }, (_, i) => i));
+  flow.start();                                      // the next recording starts clean
+  assert.equal(flow.capped, false);
+  assert.equal(flow.queue.length, 0);
+  assert.equal(flow.accept("x"), "queued");
+});
+
+test("flow: a frame before any recording, or a stop before start, does nothing", () => {
+  const { flow, log } = harness();
+  assert.equal(flow.accept(1), "dropped");
+  assert.equal(flow.stop(), false);
+  assert.deepEqual(log, []);
+});
+
+test("the cap message", () => {
+  assert.equal(capMessage(30), "recording full, about 7.8 s at 30 fps: stopped");
+  assert.equal(capMessage(29.97), "recording full, about 7.8 s at 30 fps: stopped");
+  assert.equal(capMessage(60), "recording full, about 3.9 s at 60 fps: stopped");
+  assert.equal(capMessage(undefined), "recording full (234 frames): stopped");
+});
+
+test("diagnostics: the recording duration, running while recording, fixed after the stop", () => {
+  const d = new Diagnostics("readable");
+  assert.equal(d.seconds(5000), null);
+  assert.doesNotMatch(d.line(30, 5000), /recording \d/);
+  d.begin(1000);
+  assert.equal(d.seconds(3500), 2.5);
+  assert.match(d.line(30, 3500), /\| recording 2\.5 s$/);
+  d.end(8800);
+  assert.equal(d.seconds(99999), 7.8);
+  assert.match(d.line(30, 99999), /\| recording 7\.8 s$/);
+  assert.match(new Diagnostics("callback").line(30), /MediaPipe per frame mean - ms, max - ms$/, "no duration without begin");
 });

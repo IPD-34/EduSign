@@ -1,0 +1,14 @@
+body { font-family: sans-serif; margin: 1rem 2rem; }
+label { margin-right: 1.5rem; }
+#view { position: relative; width: 640px; max-width: 100%; aspect-ratio: 4 / 3; background: #000; }
+/* the camera picture is the <video> itself, mirrored for the viewer only; the canvas on top holds the skeleton */
+#video, #canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+#video { object-fit: cover; }                 /* the 4:3 centre part, as the model's crop */
+#view.skeleton #video { visibility: hidden; }  /* skeleton only */
+pre { font-size: 1.1rem; margin: 0.4rem 0; }
+#answer .top1 { color: #0a0; font-weight: bold; }
+#answer .unsure { color: #b80; font-weight: bold; }
+#answer .nosign { font-weight: bold; }
+#warning { color: #c00; font-weight: bold; }
+#notice { color: #b80; font-weight: bold; }
+#status.recording { color: #c00; font-weight: bold; }

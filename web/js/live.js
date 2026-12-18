@@ -3,7 +3,9 @@
 import * as ort from "onnxruntime-web";
 import { createModel } from "./model.js";
 import {
-  MAX_BUFFER, WARMUP_FRAMES, Diagnostics, FrameQueue, Recording, State, answerLines, centerCrop, drain, nextState, selectCalibration,
+  FALLBACK_WARNING, MAX_BUFFER, WARMUP_FRAMES, Diagnostics, RecordingFlow, State, answerLines, capMessage, captureCause, capturePlan, centerCrop, drain, firstWorking,
+  nextState,
+  selectCalibration,
 } from "./live_logic.js";
 
 ort.env.wasm.wasmPaths = "/ort/";
@@ -27,10 +29,15 @@ const POSE = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 2
 const PARTS = [[0, POSE, "#00c800"], [33, HAND, "#ff8c00"], [54, HAND, "#0078ff"]];   // pose, right hand, left hand
 
 const element = (id) => document.getElementById(id);
-const [video, canvas, statusLine, answerBox, countsLine, diagLine] = ["video", "canvas", "status", "answer", "counts", "diag"].map(element);
+const [video, canvas, statusLine, answerBox, countsLine, diagLine, warningLine, noticeLine, view] =
+  ["video", "canvas", "status", "answer", "counts", "diag", "warning", "notice", "view"].map(element);
 const context = canvas.getContext("2d");
 
-const app = { state: State.IDLE, recording: null, queue: new FrameQueue(), diag: null, track: null, stopped: false, model: null, glosses: null, calibrations: null,
+const flow = new RecordingFlow({
+  // MediaPipe starts here, at the stop, and not before: while recording the frames are only queued
+  beginProcessing: (recording, queue) => { app.work = worker(recording, queue).then(() => analyse(), (error) => fail(error)); },
+});
+const app = { state: State.IDLE, diag: null, track: null, worker: null, path: "callback", note: "", recordingId: 0, stopTimer: null, model: null, glosses: null, calibrations: null,
   spare: null, warm: 0, ready: false, crop: null, stoppedAt: 0, shown: "" };
 
 const say = (text, recording = false) => { statusLine.textContent = text; statusLine.className = recording ? "recording" : ""; };
@@ -64,13 +71,14 @@ async function load() {
 }
 
 // ---- drawing (display only: the model never sees the mirrored or the drawn picture)
+// The camera picture is the <video> element itself (the browser plays it, so it stays smooth while this page is busy); this canvas lies
+// on top and only holds the skeleton. Skeleton only: the video is hidden (class on #view) and the skeleton is drawn on black.
 function draw() {
-  const { crop } = app;
-  context.fillStyle = "#000";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  if (!element("skeleton").checked) context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
-  const frame = app.recording?.latest;
-  if (!element("skeleton").checked || !frame) return;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const skeleton = element("skeleton").checked;
+  view.classList.toggle("skeleton", skeleton);
+  const frame = flow.recording?.latest;
+  if (!skeleton || !frame) return;
   for (const [start, connections, colour] of PARTS) {
     const points = frame.slice(start, start + (start === 0 ? 33 : 21));
     if (!points.some(([x, y]) => x !== 0 || y !== 0)) continue;           // part not detected in this frame
@@ -88,24 +96,26 @@ function draw() {
 }
 
 function refreshText() {
-  const { recording, state } = app;
+  const { recording } = flow;
+  const { state } = app;
+  const now = performance.now();
   if (!app.ready) say("Camera warming up...");
-  else if (state === State.RECORDING) say(`RECORDING ${recording.captured}/${MAX_BUFFER}`, true);
-  else if (state === State.PROCESSING) say(`Analysing... ${app.queue.length} frames left (${Math.floor((performance.now() - app.stoppedAt) / 1000)} s)`);
+  else if (state === State.RECORDING) say(`RECORDING ${app.diag.seconds(now).toFixed(1)} s, ${recording.captured}/${MAX_BUFFER} frames`, true);
+  else if (state === State.PROCESSING) say(`Analysing... ${flow.queue.length} frames left (${Math.floor((now - app.stoppedAt) / 1000)} s)`);
   else say("SPACE: start / stop");
-  if (app.diag) diagLine.textContent = app.diag.line(app.track?.getSettings().frameRate);
+  if (app.diag) diagLine.textContent = app.diag.line(app.track?.getSettings().frameRate, now);
   if (recording && (state === State.RECORDING || state === State.PROCESSING)) {
     countsLine.textContent = `frames recorded ${recording.captured}, processed ${recording.processed}, with a hand ${recording.handFrames()}`;
   }
 }
 
 // ---- recording
-async function worker(recording) {
+async function worker(recording, queue) {
   let box = await app.spare;
   app.spare = newHolistic();                                              // the next recording's, ready in the background
   try {
-    await drain(app.queue, {
-      stopped: () => app.stopped,
+    await drain(queue, {
+      stopped: () => flow.stopped,
       wait: () => new Promise((resolve) => setTimeout(resolve, 5)),
       handle: async (pending) => {
         const bitmap = await pending;
@@ -122,37 +132,139 @@ async function worker(recording) {
       },
     });
   } finally {
-    for (const pending of app.queue.items.splice(0)) (await pending).close();
+    for (const pending of queue.items.splice(0)) (await pending).close();
     await box.holistic.close();
   }
 }
 
+// ---- capture in a worker thread (capture_worker.js); without it the callback path below, which drops frames while MediaPipe is busy
+// a frame (or a promise of one) goes to the queue; a frame that is not taken is closed
+function give(item) {
+  const open = app.state === State.RECORDING || app.state === State.PROCESSING;
+  const result = open ? flow.accept(item) : "dropped";
+  if (result === "dropped") Promise.resolve(item).then((bitmap) => bitmap.close());
+  return result;
+}
+
+function onWorkerMessage({ data }) {
+  if (data.type === "error") {
+    flow.finish();
+    return fail(new Error(`camera worker: ${data.message}`));
+  }
+  if (data.id !== app.recordingId) return data.bitmap?.close();                    // a message of an earlier recording
+  if (data.type === "frame") {
+    const result = give(data.bitmap);
+    if (result !== "dropped") app.diag.onWorkerFrame();
+    if (result === "full") stop(true);                                             // the buffer is full
+  } else if (data.type === "full") {
+    stop(true);
+  } else if (data.type === "stopped") {
+    clearTimeout(app.stopTimer);
+    flow.finish();                                                                 // every frame of the recording has arrived
+  }
+}
+
+// Tries (a) the camera track transferred to the worker, then (b) the MediaStreamTrackProcessor readable stream made here and
+// transferred to the worker, in that order (capturePlan / firstWorking). Resolves to { worker, path, note, cause }; worker is null for
+// path (c), the callback fallback. cause is text only: the real error names and messages of the failed attempts.
+async function startCaptureWorker(track) {
+  const info = { mainTypeof: typeof MediaStreamTrackProcessor, workerTypeof: undefined, workerError: "", attempts: {} };
+  const fallback = (worker) => {
+    if (worker) worker.terminate();
+    return { worker: null, path: "callback", note: "", cause: captureCause(info) };
+  };
+  let worker;
+  try {
+    worker = new Worker("js/capture_worker.js", { type: "module" });
+  } catch (error) {
+    info.workerError = `${error.name}: ${error.message}`;
+    return fallback(null);
+  }
+  // the next message of the worker; a worker error or silence for `ms` is reported as a message too
+  const next = (ms) => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ type: "timeout" }), ms);
+    worker.onmessage = ({ data }) => { clearTimeout(timer); resolve(data); };
+    worker.onerror = (event) => { clearTimeout(timer); resolve({ type: "worker-error", message: event.message || "the worker script could not be loaded or crashed" }); };
+  });
+  const ready = await next(5000);
+  if (ready.type !== "ready") {
+    info.workerError = ready.type === "timeout" ? "the worker did not start within 5 s" : ready.message;
+    return fallback(worker);
+  }
+  info.workerTypeof = ready.processor;
+  const plan = capturePlan({ workerHasProcessor: ready.processor === "function", mainHasProcessor: info.mainTypeof === "function" });
+  const attempt = async (path) => {
+    const result = { status: "failed", name: "Error", message: "" };
+    info.attempts[path] = result;
+    let clone;
+    try {
+      clone = track.clone();                                                       // the picture on the page keeps the original
+      if (path === "track") {
+        worker.postMessage({ type: "init", track: clone }, [clone]);
+      } else {
+        const { readable } = new MediaStreamTrackProcessor({ track: clone });
+        worker.postMessage({ type: "init-readable", readable }, [readable]);
+      }
+    } catch (error) {
+      if (clone) clone.stop();
+      result.name = error.name;
+      result.message = error.message;
+      return false;
+    }
+    const reply = await next(5000);
+    if (reply.type === "reading") {
+      result.status = "ok";
+      return true;
+    }
+    result.name = reply.type === "error" ? reply.name : reply.type === "timeout" ? "Timeout" : "WorkerError";
+    result.message = reply.type === "timeout" ? "no frames from the worker within 5 s" : reply.message;
+    return false;
+  };
+  const path = await firstWorking(plan, attempt);
+  if (path === "callback") return fallback(worker);
+  worker.onmessage = onWorkerMessage;
+  worker.onerror = () => { flow.finish(); fail(new Error("the camera worker stopped")); };
+  const failedA = info.attempts.track?.status === "failed" ? info.attempts.track : null;
+  return { worker, path, note: failedA ? `(a) failed: ${failedA.name}: ${failedA.message}` : "", cause: "" };
+}
+
 function takeFrame(presentedFrames) {
-  const { crop, recording } = app;
-  app.queue.push(createImageBitmap(video, crop.x, crop.y, crop.width, crop.height));    // a copy of this frame, closed after use
+  const { crop } = app;
+  const result = give(createImageBitmap(video, crop.x, crop.y, crop.width, crop.height));   // a copy of this frame, closed after use
   app.diag.onCallback(presentedFrames, true);
-  if (recording.capture()) stop();
+  if (result === "full") stop(true);
 }
 
 function start() {
-  app.recording = new Recording();
-  app.queue = new FrameQueue();
-  app.diag = new Diagnostics();
-  app.stopped = false;
+  flow.start();
+  app.diag = new Diagnostics(app.path, app.note);
+  app.diag.begin(performance.now());
+  clearTimeout(app.stopTimer);
+  app.recordingId += 1;
+  noticeLine.textContent = "";
+  if (app.worker) app.worker.postMessage({ type: "start", id: app.recordingId });
   app.state = nextState(app.state, "space");
   answerBox.textContent = "";
-  app.work = worker(app.recording).then(() => analyse(), (error) => fail(error));
 }
 
-function stop() {
+// full: the 234-frame cap ended the recording. MediaPipe starts here, on the queued frames, in order.
+function stop(full = false) {
   if (app.state !== State.RECORDING) return;
   app.state = nextState(app.state, "space");
-  app.stopped = true;
   app.stoppedAt = performance.now();
+  app.diag.end(app.stoppedAt);
+  noticeLine.textContent = full ? capMessage(app.track?.getSettings().frameRate) : "";
+  if (app.worker) {
+    app.worker.postMessage({ type: "stop" });                                      // answered by "stopped" after the last frame
+    app.stopTimer = setTimeout(() => flow.finish(), 3000);
+  } else {
+    flow.finish();
+  }
+  flow.stop(full);
 }
 
 async function analyse() {
-  const { recording } = app;
+  const { recording } = flow;
   const mirror = element("mirror").checked;
   const calibration = selectCalibration(mirror, app.calibrations);
   const { raw, T } = recording.toRaw();
@@ -171,6 +283,7 @@ async function analyse() {
 
 function fail(error) {
   app.state = nextState(app.state, "failed");
+  for (const pending of flow.queue.items.splice(0)) Promise.resolve(pending).then((bitmap) => bitmap.close());   // frames nobody will process
   answerBox.textContent = `STOPPED: ${error.message || error}`;
 }
 
@@ -195,16 +308,21 @@ element("camera").addEventListener("click", async () => {
     canvas.width = app.crop.width;
     canvas.height = app.crop.height;
     app.track = video.srcObject.getVideoTracks()[0];
+    Object.assign(app, await startCaptureWorker(app.track));
+    warningLine.replaceChildren(...(app.worker ? [] : [FALLBACK_WARNING, ...app.cause.split("\n")]).map((text) => {
+      const line = document.createElement("div");
+      line.textContent = text;
+      return line;
+    }));
     const tick = (now, metadata) => {
-      video.requestVideoFrameCallback(tick);                            // first: a drawing error must not stop the camera loop
-      draw();
+      video.requestVideoFrameCallback(tick);                            // first: an error must not stop the camera loop
       if (!app.ready) {
         app.warm += 1;
         if (app.warm >= WARMUP_FRAMES) app.ready = true;                 // the first camera frames are discarded
       } else if (app.state === State.RECORDING) {
-        takeFrame(metadata?.presentedFrames);
+        if (app.worker) app.diag.onCallback(metadata?.presentedFrames);               // display only: the worker supplies the frames
+        else takeFrame(metadata?.presentedFrames);
       }
-      refreshText();
     };
     video.requestVideoFrameCallback(tick);
   } catch (error) {
@@ -214,4 +332,4 @@ element("camera").addEventListener("click", async () => {
 });
 
 say(`press "Start camera"`);
-setInterval(() => { if (app.ready) refreshText(); }, 200);           // the text does not depend on camera frames
+setInterval(() => { if (app.track) { draw(); refreshText(); } }, 100);   // a timer, not camera callbacks: the picture and the text do not depend on them

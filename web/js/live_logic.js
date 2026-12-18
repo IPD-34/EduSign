@@ -143,27 +143,119 @@ export async function drain(queue, { stopped, handle, wait }) {
   }
 }
 
-// Counts for the status line: no images. Missed frames are camera frames the browser presented between two callbacks
-// (metadata.presentedFrames of requestVideoFrameCallback), that is frames the page never got a callback for.
+// ---- capture off the main thread (capture_worker.js)
+export const FALLBACK_WARNING = "This browser cannot read camera frames in a worker thread. Frames are taken by callbacks " +
+  "and WILL BE DROPPED while MediaPipe is busy: the recording has fewer frames than the camera delivers, unlike demo/live_v2.py.";
+
+// The ways to get camera frames, in the order they are tried:
+//   "track"    (a) the camera track is transferred to the worker, which makes the MediaStreamTrackProcessor (needs it in the worker)
+//   "readable" (b) the page makes the MediaStreamTrackProcessor and transfers its `readable` stream to the worker (needs it on the page)
+//   "callback" (c) requestVideoFrameCallback on the page: frames are dropped while MediaPipe is busy
+export const CAPTURE_LABEL = { track: "(a)", readable: "(b)", callback: "(c)" };
+
+export function capturePlan({ workerHasProcessor, mainHasProcessor }) {
+  const plan = [];
+  if (workerHasProcessor === true) plan.push("track");
+  if (mainHasProcessor === true) plan.push("readable");
+  plan.push("callback");
+  return plan;
+}
+
+// Tries the paths of the plan in order with tryPath(path) -> Promise<true | false>; the first that returns exactly true wins.
+// "callback" is never tried: it is what is left when every other path failed.
+export async function firstWorking(plan, tryPath) {
+  for (const path of plan) {
+    if (path === "callback") break;
+    if (await tryPath(path) === true) return path;
+  }
+  return "callback";
+}
+
+// Why the worker paths were not used: text only. info = { mainTypeof, workerTypeof, workerError, attempts: { track, readable } }
+// where an attempt is { status: "ok" | "failed", name, message }; no attempt means it was not tried.
+export function captureCause({ mainTypeof, workerTypeof, workerError, attempts = {} }) {
+  const lines = [`MediaStreamTrackProcessor: on the page ${mainTypeof}, in the worker ${workerTypeof ?? "unknown (the worker did not start)"}`];
+  if (workerError) lines.push(`worker: ${workerError}`);
+  const describe = (path, label, needs) => {
+    const attempt = attempts[path];
+    if (!attempt) return `${label}: not tried, ${needs}`;
+    return attempt.status === "ok" ? `${label}: worked` : `${label}: failed, ${attempt.name}: ${attempt.message}`;
+  };
+  lines.push(describe("track", "(a) camera track transferred to the worker", "MediaStreamTrackProcessor is not defined in the worker"));
+  lines.push(describe("readable", "(b) processor stream transferred to the worker", "MediaStreamTrackProcessor is not defined on the page"));
+  return lines.join("\n");
+}
+
+// Inside the worker: which camera frames become part of the recording. Frames before start() and after stop() are dropped;
+// the frame that makes `cap` is sent and ends the recording (live_v2.py: the buffer is full at MAX_BUFFER).
+export class CaptureGate {
+  constructor(cap = MAX_BUFFER) {
+    this.cap = cap;
+    this.recording = false;
+    this.sent = 0;
+  }
+
+  start() {
+    this.recording = true;
+    this.sent = 0;
+  }
+
+  stop() {
+    this.recording = false;
+  }
+
+  // one camera frame arrived: { send, full }
+  onFrame() {
+    if (!this.recording) return { send: false, full: false };
+    this.sent += 1;
+    const full = this.sent >= this.cap;
+    if (full) this.recording = false;
+    return { send: true, full };
+  }
+}
+
+// Counts for the status line: no images. mode: "track" or "readable" (frames come from capture_worker.js) or "callback" (the fallback).
+// Missed frames are camera frames the browser presented between two requestVideoFrameCallback calls (metadata.presentedFrames):
+// frames the page never got a callback for. In worker mode they are display frames only; the recording does not depend on them.
 export class Diagnostics {
-  constructor() {
+  constructor(mode = "callback", note = "") {
+    this.mode = mode;
+    this.note = note;                // text only, e.g. why path (a) failed before (b) worked
     this.callbacks = 0;
     this.captured = 0;
+    this.workerFrames = 0;
     this.missed = 0;
     this.handed = 0;
     this.msTotal = 0;
     this.msMax = 0;
     this.lastPresented = null;
+    this.beganAt = null;             // performance.now() values given by the page: SPACE to start, SPACE (or the cap) to stop
+    this.endedAt = null;
   }
 
-  // one callback while recording; captured: whether the frame was put in the queue
-  onCallback(presentedFrames, captured) {
+  begin(now) { this.beganAt = now; }
+
+  end(now) { this.endedAt = now; }
+
+  // seconds of the recording so far, or its length once it has stopped; null before it began
+  seconds(now) {
+    return this.beganAt === null ? null : ((this.endedAt ?? now) - this.beganAt) / 1000;
+  }
+
+  // one display callback while recording; captured: whether the frame was put in the queue (callback mode only)
+  onCallback(presentedFrames, captured = false) {
     this.callbacks += 1;
     if (captured) this.captured += 1;
     if (Number.isFinite(presentedFrames) && this.lastPresented !== null && presentedFrames > this.lastPresented + 1) {
       this.missed += presentedFrames - this.lastPresented - 1;
     }
     if (Number.isFinite(presentedFrames)) this.lastPresented = presentedFrames;
+  }
+
+  // a frame arrived from the worker and was put in the queue
+  onWorkerFrame() {
+    this.workerFrames += 1;
+    this.captured += 1;
   }
 
   onProcessed(milliseconds) {
@@ -173,13 +265,72 @@ export class Diagnostics {
   }
 
   get skipped() {
-    return this.callbacks - this.captured;
+    return this.mode === "callback" ? this.callbacks - this.captured : 0;
   }
 
-  line(trackFrameRate) {
+  line(trackFrameRate, now = undefined) {
+    const seconds = now === undefined ? null : this.seconds(now);
+    const duration = seconds === null ? "" : ` | recording ${seconds.toFixed(1)} s`;
     const fps = Number.isFinite(trackFrameRate) ? `${trackFrameRate.toFixed(1)} fps` : "not reported";
     const mean = this.handed ? (this.msTotal / this.handed).toFixed(0) : "-";
-    return `camera track ${fps} | callbacks ${this.callbacks} | frames queued ${this.captured}, skipped by the page ${this.skipped}, ` +
-      `missed between callbacks ${this.missed} | handed to MediaPipe ${this.handed} | MediaPipe per frame mean ${mean} ms, max ${this.handed ? this.msMax.toFixed(0) : "-"} ms`;
+    const mediapipe = `handed to MediaPipe ${this.handed} | MediaPipe per frame mean ${mean} ms, max ${this.handed ? this.msMax.toFixed(0) : "-"} ms`;
+    if (this.mode !== "callback") {
+      const way = this.mode === "track" ? "(a): camera track transferred to a worker thread" : "(b): MediaStreamTrackProcessor stream transferred to a worker thread";
+      return `capture path ${way} | camera track ${fps} | frames from the worker ${this.workerFrames}, queued ${this.captured} | ` +
+        `display callbacks ${this.callbacks}, missed between callbacks ${this.missed} (display only) | ${mediapipe}${duration}${this.note ? ` | ${this.note}` : ""}`;
+    }
+    return `capture path (c): callbacks (frames are dropped while MediaPipe is busy) | camera track ${fps} | callbacks ${this.callbacks} | ` +
+      `frames queued ${this.captured}, skipped by the page ${this.skipped}, missed between callbacks ${this.missed} | ${mediapipe}${duration}${this.note ? ` | ${this.note}` : ""}`;
   }
+}
+
+// ---- the order of a recording: frames are only queued while recording; MediaPipe starts after the stop
+// The page's wiring around it (bitmaps, Holistic) is in live.js. beginProcessing(recording, queue) is called exactly once per
+// recording, at the stop; before that nothing is processed. Frames that are still arriving after the stop (the worker's last ones)
+// go to the same queue until finish() says every frame has arrived.
+export class RecordingFlow {
+  constructor({ beginProcessing }) {
+    this.beginProcessing = beginProcessing;
+    this.recording = null;
+    this.queue = new FrameQueue();
+    this.stopped = false;            // every frame of the recording has arrived: the drain may end when the queue is empty
+    this.recordingEnded = true;      // the stop was pressed (or the cap was reached)
+    this.capped = false;
+  }
+
+  start() {
+    this.recording = new Recording();
+    this.queue = new FrameQueue();
+    this.stopped = false;
+    this.recordingEnded = false;
+    this.capped = false;
+  }
+
+  // a frame (a bitmap or a promise of one) from the capture. "dropped": not taken, the caller must close it.
+  // "queued": taken. "full": taken, and it was the 234th: the recording must stop now (the caller calls stop(true)).
+  accept(item) {
+    if (!this.recording || this.stopped) return "dropped";
+    this.queue.push(item);
+    const full = this.recording.capture();
+    return full && !this.recordingEnded ? "full" : "queued";             // the caller then calls stop(true)
+  }
+
+  // false when there is no running recording; otherwise MediaPipe starts on what is queued
+  stop(full = false) {
+    if (!this.recording || this.recordingEnded) return false;
+    this.recordingEnded = true;
+    this.capped = full;
+    this.beginProcessing(this.recording, this.queue);
+    return true;
+  }
+
+  finish() {
+    this.stopped = true;
+  }
+}
+
+// shown when the 234-frame cap ended the recording: "recording full, about 7.8 s at 30 fps: stopped"
+export function capMessage(fps, cap = MAX_BUFFER) {
+  if (!Number.isFinite(fps) || fps <= 0) return `recording full (${cap} frames): stopped`;
+  return `recording full, about ${(cap / fps).toFixed(1)} s at ${Math.round(fps)} fps: stopped`;
 }

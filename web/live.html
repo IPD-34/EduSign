@@ -17,12 +17,13 @@
     <label><input type="checkbox" id="skeleton"> skeleton only (hide the camera picture)</label>
   </p>
   <p><button id="camera">Start camera</button></p>
-  <div id="view"><canvas id="canvas" width="640" height="480"></canvas></div>
+  <div id="view"><video id="video" muted playsinline></video><canvas id="canvas" width="640" height="480"></canvas></div>
+  <p id="notice"></p>
+  <p id="warning"></p>
   <pre id="status">press "Start camera"</pre>
   <pre id="answer"></pre>
   <pre id="counts"></pre>
   <pre id="diag"></pre>
-  <video id="video" muted playsinline></video>
   <script src="mediapipe/holistic.js"></script>
   <script type="module" src="js/live.js"></script>
 </body>
