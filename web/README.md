@@ -34,3 +34,19 @@ It skips if the folders are missing. 10 clips is a check of the two pipelines, n
 
 The extraction is in `js/holistic_extract.js`, used by `extract.html` and `batch.html`. A browser without the folder picker
 falls back to picking the folder through a file input and normal downloads; then nothing is skipped on a second run.
+
+## Live sign-to-text page
+
+1. Restart the server if it is already running (it has new routes): stop it with Ctrl+C, then from the repository root `node web\serve.mjs`.
+2. Open http://127.0.0.1:8137/live.html in Chrome, click "Start camera" and allow the camera.
+3. Wait for "SPACE: start / stop" (the model loads and 15 camera frames are discarded), press SPACE, sign, press SPACE again.
+4. The top 5 words with probabilities appear; "Unsure" shows when the confidence is below the calibration threshold.
+5. "mirror averaging" (off by default) uses `demo\calibration_mirror.json`; "skeleton only" hides the camera picture and draws the landmarks.
+
+Behaviour as `demo\live_v2.py`. The camera picture is never stored, saved or sent; only landmark numbers are kept in memory, and
+the page requests nothing but 127.0.0.1. The logic without browser code is in `js\live_logic.js`, tested by `test\live_logic.test.mjs`
+and `test\live_page.test.mjs`. Not tested with a real camera.
+
+The line under the answer on `live.html` (counts and milliseconds only) tells why a recording has fewer frames than the camera
+rate: the camera track's reported rate, requestVideoFrameCallback calls, frames queued, frames skipped by the page, frames the browser
+showed that got no callback ("missed", measured with presentedFrames), frames handed to MediaPipe, and MediaPipe's time per frame.
