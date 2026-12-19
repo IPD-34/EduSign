@@ -8,6 +8,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const HOST = "127.0.0.1";
 const WEB = fileURLToPath(new URL(".", import.meta.url));
 const MEDIAPIPE = join(WEB, "node_modules", "@mediapipe", "holistic");
+// live.html: onnxruntime-web (these files only) at /ort/, and the two calibration files of demo/ (these two only) at /demo/
+const ORT = join(WEB, "node_modules", "onnxruntime-web", "dist");
+const ORT_FILES = /^(ort\.wasm\.min\.mjs|ort-wasm-simd-threaded\.(mjs|wasm))$/;
+const DEMO = resolve(WEB, "..", "demo");
+const DEMO_FILES = new Set(["calibration.json", "calibration_mirror.json"]);
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json", ".wasm": "application/wasm",
@@ -15,8 +20,9 @@ const TYPES = {
   ".onnx": "application/octet-stream", ".txt": "text/plain; charset=utf-8",
 };
 // 'wasm-unsafe-eval' lets the page compile WebAssembly; it allows no other origin and no eval of text.
+// The sha256 is that of the one inline script of live.html, its import map (so that model.js finds onnxruntime-web).
 export const HEADERS = {
-  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; " +
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-B/wuPdNjfcdN21+xWIYbElI7nSHCg8cU86jKqLqwBec='; connect-src 'self'; " +
     "media-src 'self' blob:; img-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
@@ -35,6 +41,8 @@ export function fileFor(urlPath) {
     return null;
   }
   if (path === "/") path = "/extract.html";
+  if (path.startsWith("/ort/")) return ORT_FILES.test(path.slice(5)) ? join(ORT, path.slice(5)) : null;
+  if (path.startsWith("/demo/")) return DEMO_FILES.has(path.slice(6)) ? join(DEMO, path.slice(6)) : null;
   const inPackage = path.startsWith("/mediapipe/");
   const root = inPackage ? MEDIAPIPE : WEB;
   const parts = path.slice(inPackage ? "/mediapipe/".length : 1).split("/");
