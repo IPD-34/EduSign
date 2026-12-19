@@ -692,6 +692,21 @@ SELECTION RULE (per word, up to 5 clips):
   A word with fewer than 5 clips keeps what exists. rank = order of picking.
 ```
 
+## Train landmarks (pilot)
+
+**`extract_train_landmarks.py`**: Extracts landmarks of the TRAIN clips, one video at a time: `download_test.fetch` (same RemoteZip code and URL as the test clips) into a fresh folder of the OS temp directory, `extract_poses.extract` (same function and MediaPipe options as the 300 test clips), then the video is deleted at once, also after a failure. Only the 75 points per frame are kept (pose 0:33, right hand 33:54, left hand 54:75, undetected = 0) as float32 `(T, 75, 2)`; `T` is the header frame count as for the test clips, and the decoded frame count is saved per clip. Chunks `chunk_XXXX.npz` of 500 clips hold integers and floats only (`clip_id` = row number in `train.csv`, `gloss_id` = position in `vocab.json`, `T`, `decoded`, `offsets`, `landmarks`). Resumable (clips in a finished chunk are skipped, chunks are written atomically); a failed clip is logged by row number and exception type, and tried again at the next run.
+
+```powershell
+.venv\Scripts\python.exe demo\extract_train_landmarks.py --limit 200 --seed 42 --workers 1 --out data\train_landmarks_pilot
+.venv\Scripts\python.exe demo\extract_train_landmarks.py --verify 20 --out data\train_landmarks_pilot
+.venv\Scripts\python.exe demo\extract_train_landmarks.py --workers 4
+.venv\Scripts\python.exe demo\test_extract_train_landmarks.py
+```
+
+Options: `--workers N` (separate processes, each with its own MediaPipe), `--limit N` (random sample), `--seed` (default 42), `--out` (default `data\train_landmarks`), `--vocab PATH` (SHA256 checked as for `extract_test_signers.py`), `--verify N` (re-extract N saved clips and print the largest absolute difference).
+
+Pilot (400 clips, estimate for all 40,154 is marked as such in `RESULTS_LOG.md`): 0 failures, about 0.05 MB per clip in the chunks. `data\train_landmarks*` is git-ignored (`data/`). The test uses fake data only.
+
 ## Clean install
 
 Windows, PowerShell, from the repository root. Python 3.10.20 and the package versions below are those of the venv that recogniser v1 was frozen with (made with uv 0.11.29). These steps have not been run from scratch on a second machine. Do not use the root `requirements.txt`: it belongs to the original baselines and lists other versions.
