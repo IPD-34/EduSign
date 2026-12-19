@@ -1,0 +1,60 @@
+EXPLORATORY DIAGNOSTIC; no decision
+
+HANDEDNESS PER SIGNER FROM THE STORED LANDMARKS
+
+Landmarks are stored raw, (frames, 543, 2). Layout, from the source lines of the extraction and of preprocess:
+  extract_poses.py:5: pose 0:33, right hand 33:54, left hand 54:75, face 75:543.
+  extract_poses.py:41: j = 33
+  extract_poses.py:43: if results.right_hand_landmarks:
+  extract_poses.py:44: frame[i+j][0] = results.right_hand_landmarks.landmark[i].x
+  extract_poses.py:45: frame[i+j][1] = results.right_hand_landmarks.landmark[i].y
+  extract_poses.py:47: j = 54
+  extract_poses.py:49: if results.left_hand_landmarks:
+  extract_poses.py:50: frame[i+j][0] = results.left_hand_landmarks.landmark[i].x
+  extract_poses.py:51: frame[i+j][1] = results.left_hand_landmarks.landmark[i].y
+  dataset_local.py:59: shoulder_l = data0[:, 11, :]
+  dataset_local.py:60: shoulder_r = data0[:, 12, :]
+  dataset_local.py:79: rhdata = data0[:, 33:54, :]
+  dataset_local.py:80: lhdata = data0[:, 54:, :]
+  So 'left hand' = indices 54:75 (MediaPipe left_hand_landmarks) and 'right hand' = 33:54 (right_hand_landmarks); pose 11 is called
+  shoulder_l and pose 12 shoulder_r. These are the pipeline's names; the source does not say which anatomical side they are (see the
+  last column: share of clips where landmark 11 lies on the right of landmark 12 in the image).
+
+Hand position = centroid of the hand's 21 landmarks. Hand present in a frame = its block is not all zero and has no NaN. Path length = sum of
+steps between consecutive frames where the hand is present in both (gaps are not bridged), divided by the clip's mean shoulder distance.
+Rule (fixed in advance): left-dominant if left path > 1.25 x right path; right-dominant if right path > 1.25 x left path; otherwise
+two-handed or ambiguous (including clips with no hand frames). Median ratio = left path / right path over clips with both paths > 0
+(count in the column 'n ratio'). Baseline top-1 = the signer's top-1 on the same clips from the saved logits. No pass/fail.
+
+signer set       n  left-dom  right-dom  ambiguous  median L/R  n ratio  L frames  R frames   top-1  lm11 right   L~w15   R~w16
+P5     val     199     57.8%      13.6%      28.6%        1.15      139     37.9%     26.5%   52.3%      100.0%   97.4%   81.2%
+P12    val     199     65.3%      13.1%      21.6%        1.22      135     47.1%     30.9%   59.8%      100.0%   96.5%   85.4%
+P15    test    300     15.3%      56.0%      28.7%        0.89      216     27.6%     39.8%   59.0%      100.0%   87.2%   96.0%
+P17    test    300     56.0%      19.7%      24.3%        1.08      220     43.0%     29.8%   54.3%      100.0%   94.7%   86.2%
+P21    val     200     27.0%      51.5%      21.5%        0.83      130     34.0%     38.9%   73.0%      100.0%   88.8%   93.5%
+P26    val     200     12.0%      68.5%      19.5%        0.74      134     23.4%     39.2%   65.5%      100.0%   86.5%   94.5%
+P35    test    300     16.3%      59.0%      24.7%        0.96      193     31.5%     51.7%   71.0%      100.0%   85.1%   97.4%
+P39    val     200      5.0%      73.5%      21.5%        0.64      155     21.1%     35.6%   79.0%      100.0%   86.0%   91.9%
+P48    test    300     30.7%      45.7%      23.7%        0.85      201     32.0%     30.4%   62.7%      100.0%   90.5%   95.1%
+P49    test    300     47.3%      26.0%      26.7%        0.93      211     46.7%     34.6%   54.7%      100.0%   93.6%   94.8%
+
+overall, all 2498 clips of the 10 signers: left-dominant 33.23% (830), right-dominant 42.39% (1059), ambiguous 24.38% (609)
+
+column key: left-dom / right-dom / ambiguous = share of the signer's clips; L frames / R frames = share of the signer's frames in which that hand is present;
+top-1 = baseline top-1 on these clips; lm11 right = share of clips whose pose landmark 11 has a larger image x than landmark 12.
+L~w15 = share of frames (left hand present, pose wrists 15 and 16 present) in which the left-labelled hand centroid is closer to pose landmark 15 than to 16;
+R~w16 = the same for the right-labelled hand and pose landmark 16. Near 100% means the hand labels and the pose labels name the same side.
+
+PASS  clip counts per signer match the index files (test signers: test_signers_index.csv; val signers: results_val_calibration.txt): P5 199, P12 199, P15 300, P17 300, P21 200, P26 200, P35 300, P39 200, P48 300, P49 300; test signers 300 each
+PASS  the shares left + right + ambiguous sum to 100% for every signer
+PASS  the left and right assignment is printed with its source lines (left = 54:75 from left_hand_landmarks, right = 33:54 from right_hand_landmarks)
+PASS  10 signers; P13 not included
+
+SHA256
+  d04a04ac398de2a4c3402ef796ea2657d609fa5bd36dc18ba473fef7120cb5c3  data\features_test_signers.npz
+  d5a605a975a8110205511b6d2c840e80a41b1b534cfa6197b9ff104a1d0c219b  data\features_val_calib.npz
+  745a89a20f01d7c76c07770e0422985a8a156d5a9dc5802d5122f82bed6f2cc4  data\test_signers_index.csv
+  8477c1ae163328b5d2a78e2d1e57d8b8e5c2c6dd9471bd3d3f045336392598cf  demo\handedness_diag.py
+  ae70b34880e3b4219f994c8fbc6ee9908428f970707bdb78b8fda8eab994a3a6  demo\results_val_calibration.txt
+  96c7b8650da843c593c887496b9f1e732cf81f1355ae7403fce66477ff4b6e79  demo\extract_poses.py
+  b5bd68ebe12cf06a334aa94cb511251cc21d0bfe46c0b796381d5dd13ac4c6ac  demo\dataset_local.py
