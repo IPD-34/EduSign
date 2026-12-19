@@ -1,0 +1,33 @@
+PREPROCESSING PARITY: demo/preprocess_np.py AGAINST THE REAL TORCH PATH
+
+numpy 1.26.4, torch 2.14.1, onnxruntime 1.23.2
+
+Model input tensor, max abs difference
+set                                float64       float32
+20 golden clips, original                0             0
+20 golden clips, mirrored                0             0
+163 demo clips, original                 0             0
+163 demo clips, mirrored                 0             0
+
+ONNX logits on numpy-preprocessed inputs against the golden logits (PyTorch float64), tolerance 0.001
+20 golden clips                    max |d|      mean |d|     top-1
+default                           0.000111      1.37e-05     20/20   PASS
+mirrored V2                       8.96e-05      1.02e-05     20/20   PASS
+
+SELF-CHECKS
+PASS  preprocess_np.py imports only numpy (import list by ast: ['numpy'])
+PASS  clips: 20 golden (first rows of the list) and 163 demo
+PASS  replacing the face points 75:543 of a real clip changes neither the real nor the numpy input (original and mirrored), and (T, 75, 2) gives the same as (T, 543, 2)
+PASS  numpy input equals the real path input within 1e-6 (float32) on every clip, original and mirrored: max 0
+PASS  the 4 synthetic fixtures' expected outputs match the real path within 2e-6 (stored to 6 decimals): max 5e-07
+PASS  golden logits parity (ONNX on numpy inputs, tolerance 1e-3) holds for default and V2
+
+SHA256
+  d6df42e52df97912e6690c42d0b60e19264cc9c0c095fab46880925140ddc573  demo\preprocess_np.py
+  44296096affbc137260f6b2409c2d4ab8fbdb73b832d4ccf783425726ece1d5b  demo\preprocess_parity.py
+  cd23f3309a6263d3e089ac2eb6b665b4fc6eea1b0e25ead522b6c5e7c4fc9b63  demo\preprocess_fixture.json
+  b5bd68ebe12cf06a334aa94cb511251cc21d0bfe46c0b796381d5dd13ac4c6ac  demo\dataset_local.py
+  cf687d52442c4b3a5bc4836c0850a4a90ffb70219cd12a6b5c1c96b2ef029fb0  demo\mirror_tta.py
+  f3e961b0b2c9267ec2662efcf39a977718d768a5868e5dd95b18fc850cb0d6d0  weights\stgcn_v1.onnx
+  779d16785dc4ddb6567719b86833ac19ea19d631589a21e5929aea73ffcc8bf8  data\v1_golden_logits.npz
+  2243cfcd4d6a4c95ffc7facd0aa8a28f5d0056a54c99d6e8374c158e272f31be  data\round_trip_results.csv
