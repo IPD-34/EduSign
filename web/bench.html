@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Benchmark (local)</title>
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="live.css">
+  <script type="importmap">{"imports":{"onnxruntime-web":"/ort/ort.wasm.min.mjs"}}</script>
+</head>
+<body>
+  <h1>Speed and size in this browser</h1>
+  <p>Everything runs in this browser and stays here: the video you pick is read locally, no frame is stored or shown, and nothing is
+    saved, downloaded or sent. The result is plain text for you to copy. Keep this tab visible and in the foreground, and the laptop plugged in.
+    One page load gives one report: open <code>bench.html?threads=1</code>, <code>?threads=2</code>, <code>?threads=4</code> and <code>bench.html</code>
+    (default) one after another.</p>
+  <p><label for="file">Video (one local .mp4):</label> <input type="file" id="file" accept="video/mp4"></p>
+  <p><button type="button" id="run" disabled>Run the benchmark</button> <button type="button" id="select" disabled>Select the report</button></p>
+  <pre id="status" role="status" aria-live="polite">choose a video</pre>
+  <pre id="report"></pre>
+  <video id="video" muted playsinline preload="auto" hidden></video>
+  <script src="mediapipe/holistic.js"></script>
+  <script type="module" src="js/bench.js"></script>
+</body>
+</html>
