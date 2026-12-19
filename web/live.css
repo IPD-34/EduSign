@@ -12,3 +12,9 @@ body { font-family: sans-serif; margin: 1rem 2rem; }
 .sign-to-text .stt-warning { color: #c00; font-weight: bold; }
 .sign-to-text .stt-notice { color: #b80; font-weight: bold; }
 .sign-to-text .stt-status.recording { color: #c00; font-weight: bold; }
+.sign-to-text .stt-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.6rem 0 0.2rem; }
+.sign-to-text button { font-size: 1.05rem; padding: 0.45rem 1rem; cursor: pointer; }
+.sign-to-text button:disabled { cursor: not-allowed; }
+.sign-to-text .stt-tip { margin: 0.2rem 0 0.8rem; color: #444; }
+.sign-to-text .stt-error { color: #c00; font-weight: bold; margin: 0.4rem 0; }
+.sign-to-text button:focus-visible, .sign-to-text input:focus-visible { outline: 3px solid #05f; outline-offset: 2px; }

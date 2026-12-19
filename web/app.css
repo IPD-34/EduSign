@@ -2,3 +2,4 @@
 .tabs button { font-size: 1.1rem; padding: 0.4rem 1rem; border: 2px solid #888; border-bottom: none; background: #eee; cursor: pointer; }
 .tabs button[aria-selected="true"] { background: #fff; font-weight: bold; position: relative; top: 2px; }
 .placeholder { max-width: 640px; padding: 2rem; border: 2px dashed #888; background: #f6f6f6; font-size: 1.1rem; }
+.tabs button:focus-visible { outline: 3px solid #05f; outline-offset: 2px; }

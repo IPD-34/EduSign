@@ -128,7 +128,7 @@ test("replay of the synthetic fixture frames: same raw array, same (2, 128, 27) 
 });
 
 // ---- the frame queue and the drain (live_v2.py: every frame goes in, a worker processes them in order)
-import { CaptureGate, Diagnostics, FALLBACK_WARNING, FrameQueue, Lifecycle, RecordingFlow, capMessage, captureCause, capturePlan, drain, firstWorking } from "../js/live_logic.js";
+import { CaptureGate, Diagnostics, FALLBACK_WARNING, FrameQueue, Lifecycle, RecordingFlow, capMessage, controlStates, describeFailure, describeMissing, missingFeatures, statusText, captureCause, capturePlan, drain, firstWorking } from "../js/live_logic.js";
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -451,4 +451,76 @@ test("lifecycle: a second mount has its own Lifecycle; destroying the first does
   assert.equal(b.disposed, false);
   await b.dispose();
   assert.deepEqual(stopped, ["a", "b"]);
+});
+
+// ---- plain words: errors, missing features, buttons, status
+test("describeFailure: every camera case has its own message and one action", () => {
+  const named = (name) => describeFailure("camera", { name, message: "raw text that must not be shown" });
+  for (const name of ["NotAllowedError", "SecurityError"]) {
+    assert.equal(named(name).kind, "permission");
+    assert.match(named(name).message, /blocked/);
+    assert.match(named(name).action, /Allow the camera .* click Start camera/);
+  }
+  for (const name of ["NotFoundError", "DevicesNotFoundError"]) assert.equal(named(name).kind, "no-camera");
+  assert.match(named("NotFoundError").message, /No camera was found/);
+  for (const name of ["NotReadableError", "TrackStartError", "AbortError"]) assert.equal(named(name).kind, "in-use");
+  assert.match(named("NotReadableError").action, /Close the other app or tab/);
+  assert.equal(new Set(["NotAllowedError", "NotFoundError", "NotReadableError"].map((n) => named(n).message)).size, 3);
+});
+
+test("describeFailure: model and hand tracking failures are told apart by stage, whatever the error", () => {
+  const model = describeFailure("model", new TypeError("Failed to fetch"));
+  const hands = describeFailure("mediapipe", new Error("anything"));
+  assert.equal(model.kind, "model");
+  assert.match(model.message, /model could not be loaded/);
+  assert.equal(hands.kind, "mediapipe");
+  assert.match(hands.message, /Hand tracking could not be loaded/);
+  assert.notEqual(model.action, hands.action);
+  assert.doesNotMatch(JSON.stringify([model, hands]), /Failed to fetch|anything/, "the message text is never shown");
+});
+
+test("describeFailure: an unknown error gives a generic message with the error name only", () => {
+  const unknown = describeFailure("camera", { name: "WeirdError", message: "secret details /some/path" });
+  assert.deepEqual(unknown, { kind: "other", message: "Something went wrong (WeirdError).", action: "Reload the page and try again." });
+  assert.equal(describeFailure("recording", new RangeError("x")).message, "Something went wrong (RangeError).");
+  assert.equal(describeFailure("camera", null).message, "Something went wrong (Error).");
+  assert.equal(describeFailure("camera", "just text").message, "Something went wrong (Error).");
+  assert.equal(describeFailure("camera", { name: "OverconstrainedError" }).kind, "other");
+});
+
+test("missing features are named, one by one", () => {
+  assert.deepEqual(missingFeatures({ getUserMedia: true, webAssembly: true, worker: true }), []);
+  assert.deepEqual(missingFeatures({ getUserMedia: false, webAssembly: true, worker: true }), ["camera access (getUserMedia)"]);
+  assert.deepEqual(missingFeatures({ getUserMedia: true, webAssembly: false, worker: true }), ["WebAssembly"]);
+  assert.deepEqual(missingFeatures({ getUserMedia: true, webAssembly: true, worker: false }), ["Web Workers"]);
+  assert.deepEqual(missingFeatures({}), ["camera access (getUserMedia)", "WebAssembly", "Web Workers"]);
+  const text = describeMissing(["WebAssembly", "Web Workers"]);
+  assert.equal(text.message, "This browser cannot run this page: it lacks WebAssembly, Web Workers.");
+  assert.match(text.action, /Chrome or Edge/);
+});
+
+test("buttons: Record is disabled until everything is ready and while analysing; Stop while recording; Clear only with something to clear", () => {
+  const states = (over) => controlStates({ canStart: true, ready: true, state: State.IDLE, hasOutput: false, ...over });
+  assert.deepEqual(states({ ready: false }).record, { label: "Record", disabled: true }, "camera, hand tracking or model not ready");
+  assert.deepEqual(states({}).record, { label: "Record", disabled: false });
+  assert.deepEqual(states({ state: State.RECORDING }).record, { label: "Stop", disabled: false });
+  assert.deepEqual(states({ state: State.PROCESSING }).record, { label: "Record", disabled: true });
+  assert.deepEqual(states({ state: State.RESULT }).record, { label: "Record", disabled: false }, "a new recording can start after a result");
+  assert.equal(states({}).clear.disabled, true, "nothing to clear");
+  assert.equal(states({ state: State.RESULT, hasOutput: true }).clear.disabled, false);
+  assert.equal(states({ state: State.IDLE, hasOutput: true }).clear.disabled, false, "an error left the page idle");
+  assert.equal(states({ state: State.RECORDING, hasOutput: true }).clear.disabled, true);
+  assert.equal(states({ state: State.PROCESSING, hasOutput: true }).clear.disabled, true);
+  assert.equal(states({}).start.disabled, false);
+  assert.equal(states({ canStart: false }).start.disabled, true, "started already, or a feature is missing");
+  assert.equal(states({ canStart: undefined }).start.disabled, true);
+});
+
+test("the live status line says the state only; the seconds are elsewhere", () => {
+  assert.equal(statusText({ ready: false, state: State.IDLE }), "Warming up the camera...");
+  assert.equal(statusText({ ready: true, state: State.IDLE }), "Ready: press Record or SPACE");
+  assert.equal(statusText({ ready: true, state: State.RESULT }), "Ready: press Record or SPACE");
+  assert.equal(statusText({ ready: true, state: State.RECORDING }), "Recording");
+  assert.equal(statusText({ ready: true, state: State.PROCESSING }), "Analysing");
+  for (const state of Object.values(State)) assert.doesNotMatch(statusText({ ready: true, state }), /\d/, "no digits: it would change every 100 ms");
 });

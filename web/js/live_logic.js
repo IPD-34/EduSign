@@ -371,3 +371,64 @@ export class Lifecycle {
     return this.promise;
   }
 }
+
+// ---- plain words for the user: errors, missing browser features, buttons, status
+
+// What went wrong and one thing to do about it. stage: where it happened ("camera", "model", "mediapipe", anything else).
+// Only the error's name is used (a camera error name such as NotAllowedError); its message text is never shown.
+export function describeFailure(stage, error) {
+  const name = String((error && error.name) || "Error");
+  if (stage === "camera") {
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      return { kind: "permission", message: "The camera is blocked: this page was not allowed to use it.",
+        action: "Allow the camera for this page (the camera icon in the address bar), then click Start camera." };
+    }
+    if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+      return { kind: "no-camera", message: "No camera was found.", action: "Connect a camera, then click Start camera." };
+    }
+    if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError") {
+      return { kind: "in-use", message: "The camera could not be started: another app or tab may be using it.",
+        action: "Close the other app or tab that uses the camera, then click Start camera." };
+    }
+  } else if (stage === "model") {
+    return { kind: "model", message: "The sign recognition model could not be loaded.",
+      action: "Check that the local server is still running, then click Start camera to try again." };
+  } else if (stage === "mediapipe") {
+    return { kind: "mediapipe", message: "Hand tracking could not be loaded.",
+      action: "Reload the page (Ctrl+Shift+R) and click Start camera again." };
+  }
+  return { kind: "other", message: `Something went wrong (${name}).`, action: "Reload the page and try again." };
+}
+
+// env: { getUserMedia, webAssembly, worker } as booleans; returns the names of what is missing
+export function missingFeatures({ getUserMedia, webAssembly, worker } = {}) {
+  const missing = [];
+  if (getUserMedia !== true) missing.push("camera access (getUserMedia)");
+  if (webAssembly !== true) missing.push("WebAssembly");
+  if (worker !== true) missing.push("Web Workers");
+  return missing;
+}
+
+export function describeMissing(missing) {
+  return { kind: "features", message: `This browser cannot run this page: it lacks ${missing.join(", ")}.`,
+    action: "Open this page in a current version of Chrome or Edge." };
+}
+
+// the three buttons. canStart: Start camera may be clicked (not yet started, nothing missing); ready: camera, hand tracking and
+// model are ready; hasOutput: there is an answer, a count or an error to clear.
+export function controlStates({ canStart, ready, state, hasOutput }) {
+  const busy = state === State.RECORDING || state === State.PROCESSING;
+  return {
+    start: { disabled: canStart !== true },
+    record: { label: state === State.RECORDING ? "Stop" : "Record", disabled: ready !== true || state === State.PROCESSING },
+    clear: { disabled: busy || hasOutput !== true },
+  };
+}
+
+// the short line that screen readers announce: it changes only when the state does (the running seconds are in the progress line)
+export function statusText({ ready, state }) {
+  if (!ready) return "Warming up the camera...";
+  if (state === State.RECORDING) return "Recording";
+  if (state === State.PROCESSING) return "Analysing";
+  return "Ready: press Record or SPACE";
+}

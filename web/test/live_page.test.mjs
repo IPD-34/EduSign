@@ -89,3 +89,23 @@ test("app.js: the sign-to-text page is mounted when its tab is selected and dest
   assert.match(code, /closing = mounted\.destroy\(\);\s*mounted = null;/);
   assert.match(code, /await closing;/, "a new mount waits until the old page has released the camera");
 });
+
+test("live.js: buttons, tip, live regions, labels and focus for someone who has never seen the page", () => {
+  const code = read("../js/live.js");
+  const css = read("../live.css");
+  assert.match(code, /button\("Start camera"/);
+  assert.match(code, /button\("Record", "Record or stop recording \(the same as SPACE\)"\)/);
+  assert.match(code, /button\("Clear result"/);
+  assert.match(code, /Press Record just before you sign and Stop just after: 2 to 3 seconds works best\./);
+  assert.match(code, /live\(make\("pre", "stt-status"[^\n]*"status"\)/, "the status line is a live region");
+  assert.match(code, /live\(make\("p", "stt-error"\), "alert"\)/);
+  assert.match(code, /aria-live/);
+  assert.match(code, /canvas\.setAttribute\("aria-hidden", "true"\)/);
+  assert.match(code, /listen\(ui\.record, "click", toggle\)/);
+  assert.match(code, /listen\(ui\.clear, "click", clearResult\)/);
+  assert.match(css, /button:focus-visible/);
+  assert.match(code, /describeFailure\(stage, error\)/);
+  assert.doesNotMatch(code, /\.disabled = false/, "the buttons are set from controlStates only");
+  assert.doesNotMatch(code, /STOPPED/, "errors are shown through describeFailure, with a suggested action");
+  assert.match(code, /showError\(describeFailure\(stage, error\)\)/);
+});

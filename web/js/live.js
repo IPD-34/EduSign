@@ -5,7 +5,7 @@ import * as ort from "onnxruntime-web";
 import { createModel } from "./model.js";
 import {
   FALLBACK_WARNING, MAX_BUFFER, WARMUP_FRAMES, Diagnostics, Lifecycle, RecordingFlow, State, answerLines, capMessage, captureCause, capturePlan,
-  centerCrop, drain, firstWorking, nextState, selectCalibration,
+  centerCrop, controlStates, describeFailure, describeMissing, drain, firstWorking, missingFeatures, nextState, selectCalibration, statusText,
 } from "./live_logic.js";
 
 ort.env.wasm.wasmPaths = "/ort/";
@@ -59,23 +59,42 @@ function build(container) {
   const skeleton = check("skeleton", "skeleton only (hide the camera picture)");
   const options = make("p");
   options.append(mirror.wrapper, skeleton.wrapper);
-  const camera = make("button", "", "Start camera");
-  const cameraRow = make("p");
-  cameraRow.append(camera);
+  const button = (text, label) => {
+    const node = make("button", "", text);
+    node.type = "button";
+    node.setAttribute("aria-label", label);
+    return node;
+  };
+  const camera = button("Start camera", "Start camera");
+  const record = button("Record", "Record or stop recording (the same as SPACE)");
+  const clear = button("Clear result", "Clear result");
+  const buttons = make("p", "stt-buttons");
+  buttons.append(camera, record, clear);
+  const tip = make("p", "stt-tip", "Press Record just before you sign and Stop just after: 2 to 3 seconds works best.");
   const view = make("div", "stt-view");
+  view.setAttribute("role", "group");
+  view.setAttribute("aria-label", "Camera picture");
   const video = make("video");
   video.muted = true;
   video.playsInline = true;
+  video.setAttribute("aria-label", "Camera picture");
   const canvas = make("canvas");
   canvas.width = 640;
   canvas.height = 480;
+  canvas.setAttribute("aria-hidden", "true");
   view.append(video, canvas);
-  const ui = {
-    root, mirror: mirror.input, skeleton: skeleton.input, camera, view, video, canvas,
-    notice: make("p", "stt-notice"), warning: make("p", "stt-warning"),
-    status: make("pre", "stt-status", `press "Start camera"`), answer: make("pre", "stt-answer"), counts: make("pre"), diag: make("pre"),
+  const live = (node, role) => {                                  // announced by screen readers when its text changes
+    node.setAttribute("role", role);
+    node.setAttribute("aria-live", role === "alert" ? "assertive" : "polite");
+    return node;
   };
-  root.append(intro, options, cameraRow, view, ui.notice, ui.warning, ui.status, ui.answer, ui.counts, ui.diag);
+  const ui = {
+    root, mirror: mirror.input, skeleton: skeleton.input, camera, record, clear, view, video, canvas,
+    notice: make("p", "stt-notice"), warning: make("p", "stt-warning"), error: live(make("p", "stt-error"), "alert"),
+    status: live(make("pre", "stt-status", "Press Start camera"), "status"), progress: make("pre", "stt-progress"),
+    answer: live(make("pre", "stt-answer"), "status"), counts: make("pre"), diag: make("pre"),
+  };
+  root.append(intro, options, buttons, tip, view, ui.notice, ui.warning, ui.error, ui.status, ui.progress, ui.answer, ui.counts, ui.diag);
   container.replaceChildren(root);
   return ui;
 }
@@ -95,9 +114,12 @@ export function mountSignToText(container, options = {}) {       // options: non
     beginProcessing: (recording, queue) => { app.work = worker(recording, queue).then(() => analyse(), (error) => fail(error)); },
   });
   const app = { state: State.IDLE, diag: null, track: null, worker: null, path: "callback", note: "", recordingId: 0, stopTimer: null, model: null, glosses: null,
-    calibrations: null, spare: null, warm: 0, ready: false, crop: null, stoppedAt: 0, work: null, rvfc: null };
+    calibrations: null, spare: null, spareStep: false, starting: false, warm: 0, ready: false, crop: null, stoppedAt: 0, work: null, rvfc: null };
 
-  const say = (text, recording = false) => { ui.status.textContent = text; ui.status.className = recording ? "stt-status recording" : "stt-status"; };
+  const say = (text, recording = false) => {                         // the live region: written only when the words change
+    if (ui.status.textContent !== text) ui.status.textContent = text;
+    ui.status.className = recording ? "stt-status recording" : "stt-status";
+  };
   const json = async (url) => (await fetch(url)).json();
   const listen = (target, type, handler) => {                     // every listener is removed by destroy()
     target.addEventListener(type, handler);
@@ -112,13 +134,18 @@ export function mountSignToText(container, options = {}) {       // options: non
       holistic.setOptions(OPTIONS);
       const box = { holistic, latest: null };
       holistic.onResults((results) => { box.latest = results; });
-      await holistic.initialize();
+      try {
+        await holistic.initialize();
+      } catch (error) {
+        await holistic.close().catch(() => {});
+        throw error;
+      }
       return box;
     })();
   }
 
-  async function load() {
-    say("loading the model and MediaPipe...");
+  async function loadModel() {
+    say("Loading the model...");
     const [onnx, words, d, m] = await Promise.all([
       fetch("models/stgcn_v1.onnx").then((r) => r.arrayBuffer()),
       fetch("models/gloss_list.txt").then((r) => r.text()),
@@ -130,10 +157,21 @@ export function mountSignToText(container, options = {}) {       // options: non
     const model = await createModel(onnx);
     life.add(() => model.release(), MODEL);                       // also when the page was destroyed while the model loaded
     app.model = model;
-    if (life.disposed) return;
+  }
+
+  async function loadTracking() {
+    say("Loading hand tracking...");
     app.spare = newHolistic();
-    life.add(async () => { const box = await app.spare?.catch(() => null); if (box) await box.holistic.close(); }, MEDIAPIPE);
-    await app.spare;
+    try {
+      await app.spare;
+    } catch (error) {
+      app.spare = null;                                           // a second click on Start camera tries again
+      throw error;
+    }
+    if (!app.spareStep) {
+      app.spareStep = true;
+      life.add(async () => { const box = await app.spare?.catch(() => null); if (box) await box.holistic.close(); }, MEDIAPIPE);
+    }
   }
 
   // ---- drawing (display only: the model never sees the mirrored or the drawn picture)
@@ -161,14 +199,35 @@ export function mountSignToText(container, options = {}) {       // options: non
     }
   }
 
+  const hasOutput = () => ui.answer.textContent !== "" || ui.counts.textContent !== "" || ui.error.textContent !== "";
+  const features = missingFeatures({
+    getUserMedia: typeof navigator.mediaDevices?.getUserMedia === "function", webAssembly: typeof WebAssembly === "object", worker: typeof Worker === "function",
+  });
+
+  function updateControls() {
+    const states = controlStates({ canStart: !features.length && !app.starting && !app.track, ready: app.ready, state: app.state, hasOutput: hasOutput() });
+    ui.camera.disabled = states.start.disabled;
+    ui.record.disabled = states.record.disabled;
+    if (ui.record.textContent !== states.record.label) ui.record.textContent = states.record.label;
+    ui.clear.disabled = states.clear.disabled;
+  }
+
+  function showError(failure) {
+    ui.error.replaceChildren(...[failure.message, failure.action].map((text) => {
+      const line = document.createElement("div");
+      line.textContent = text;
+      return line;
+    }));
+  }
+
   function refreshText() {
     const { recording } = flow;
     const { state } = app;
     const now = performance.now();
-    if (!app.ready) say("Camera warming up...");
-    else if (state === State.RECORDING) say(`RECORDING ${app.diag.seconds(now).toFixed(1)} s, ${recording.captured}/${MAX_BUFFER} frames`, true);
-    else if (state === State.PROCESSING) say(`Analysing... ${flow.queue.length} frames left (${Math.floor((now - app.stoppedAt) / 1000)} s)`);
-    else say("SPACE: start / stop");
+    say(statusText({ ready: app.ready, state }), app.ready && state === State.RECORDING);
+    if (state === State.RECORDING) ui.progress.textContent = `${app.diag.seconds(now).toFixed(1)} s, ${recording.captured}/${MAX_BUFFER} frames`;
+    else if (state === State.PROCESSING) ui.progress.textContent = `Analysing ${flow.queue.length} frames left (${Math.floor((now - app.stoppedAt) / 1000)} s)`;
+    else ui.progress.textContent = "";
     if (app.diag) ui.diag.textContent = app.diag.line(app.track?.getSettings().frameRate, now);
     if (recording && (state === State.RECORDING || state === State.PROCESSING)) {
       ui.counts.textContent = `frames recorded ${recording.captured}, processed ${recording.processed}, with a hand ${recording.handFrames()}`;
@@ -354,25 +413,55 @@ export function mountSignToText(container, options = {}) {       // options: non
   function fail(error) {
     app.state = nextState(app.state, "failed");
     for (const pending of flow.queue.items.splice(0)) closeBitmap(pending);          // frames nobody will process
-    ui.answer.textContent = `STOPPED: ${error.message || error}`;
+    showError(describeFailure("recording", error));
   }
 
-  listen(document, "keydown", (event) => {
-    if (event.code !== "Space") return;
-    event.preventDefault();                                                // not a click on a focused checkbox
-    if (!app.ready || event.repeat) return;
+  // Record / Stop and SPACE do the same; Clear result empties what is shown (not while recording or analysing)
+  function toggle() {
+    if (!app.ready) return;
     if (app.state === State.RECORDING) stop();
     else if (app.state === State.IDLE || app.state === State.RESULT) start();
+  }
+
+  function clearResult() {
+    if (app.state === State.RECORDING || app.state === State.PROCESSING) return;
+    for (const node of [ui.answer, ui.counts, ui.notice, ui.error, ui.diag, ui.progress]) node.replaceChildren();
+    app.diag = null;
+    flow.recording = null;
+    app.state = nextState(app.state, "reset");
+  }
+
+  // SPACE records, unless a button or a checkbox has the focus: then it presses that control (keyboard use). A mouse click gives
+  // the focus up again, so SPACE still records after clicking a checkbox.
+  const ownsSpace = (target) => target instanceof HTMLButtonElement || (target instanceof HTMLInputElement && target.type === "checkbox");
+  listen(document, "keydown", (event) => {
+    if (event.code !== "Space" || ownsSpace(event.target)) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    toggle();
   });
-  listen(document, "keyup", (event) => { if (event.code === "Space") event.preventDefault(); });
+  listen(document, "keyup", (event) => { if (event.code === "Space" && !ownsSpace(event.target)) event.preventDefault(); });
+  listen(ui.root, "click", (event) => {
+    const focused = document.activeElement;
+    if (event.detail > 0 && focused && ui.root.contains(focused) && ownsSpace(focused)) focused.blur();
+  });
+  listen(ui.record, "click", toggle);
+  listen(ui.clear, "click", clearResult);
 
   // ---- camera
   listen(ui.camera, "click", async () => {
-    ui.camera.disabled = true;
+    app.starting = true;
+    ui.error.replaceChildren();
+    updateControls();
+    let stage = "model";
     try {
-      if (!app.model) await load();
+      if (!app.model) await loadModel();
       if (life.disposed) return;
-      say("starting the camera...");
+      stage = "mediapipe";
+      if (!app.spare) await loadTracking();
+      if (life.disposed) return;
+      stage = "camera";
+      say("Starting the camera...");
       const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
       life.add(() => stream.getTracks().forEach((t) => t.stop()), FEED);          // at once if the page was destroyed while asking
       if (life.disposed) return;
@@ -406,12 +495,14 @@ export function mountSignToText(container, options = {}) {       // options: non
       app.rvfc = video.requestVideoFrameCallback(tick);
     } catch (error) {
       if (life.disposed) return;
-      say(`STOPPED: ${error.name}: ${error.message}`);
-      ui.camera.disabled = false;
+      app.starting = false;                                                // Start camera works again
+      say("Not started");
+      showError(describeFailure(stage, error));
     }
   });
 
-  const timer = setInterval(() => { if (app.track) { draw(); refreshText(); } }, 100);   // a timer, not camera callbacks: the picture and the text do not depend on them
+  if (features.length) { showError(describeMissing(features)); say("Not available in this browser"); }
+  const timer = setInterval(() => { updateControls(); if (app.track) { draw(); refreshText(); } }, 100);   // a timer, not camera callbacks: the picture and the text do not depend on them
   life.add(() => clearInterval(timer), FEED);
   life.add(async () => {                                                  // bitmaps still queued, and the recording that is being analysed
     flow.finish();
