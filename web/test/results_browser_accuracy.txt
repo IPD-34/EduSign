@@ -1,0 +1,31 @@
+TOP-1 ACCURACY ON BROWSER LANDMARKS AGAINST PYTHON LANDMARKS, PAIRED, SAME CLIPS (G4, browser half)
+
+clips compared: 299 of 300 with Python landmarks; without a browser file: 1
+SHA256 of the ONNX file: f3e961b0b2c9267ec2662efcf39a977718d768a5868e5dd95b18fc850cb0d6d0
+SHA256 of web/js/model.js: 20ab1cc33da72a8ac185d04411b24a1e99bb2efaa7819901f39efb6b46b8a7e3; web/js/preprocess.js: 14acd999bbf4224db07477c97b3f133fd04f424f393db7a2477862acfc14cdf8
+True gloss: data/csv/test.csv. Calibration: demo/calibration.json (default), demo/calibration_mirror.json (mirror).
+Difference = browser minus Python, in points. CI: 2000 bootstrap resamples of the clips, seed 42, percentiles 2.5 and 97.5.
+
+--- default ---
+top-1 accuracy, Python landmarks:  61.20% (183/299)
+top-1 accuracy, browser landmarks: 61.20% (183/299)
+difference: 0.00 points, 95% CI [-3.01, 3.01]
+discordant: Python right and browser wrong 11; browser right and Python wrong 11
+top-1 agreement: 82.61% (247/299)
+mean top-5 overlap: 4.02 of 5
+logit difference |a - b|, all classes and clips: mean 2.585, 95th percentile 8.041
+Unsure flag agreement: 87.29% (261/299)
+no hand detected: Python 0, browser 0 (counted as wrong)
+G4 PASS: |difference| 0.00 points (limit 2.0), 95% CI [-3.01, 3.01]; the interval reaches beyond 2 points: TOO WIDE to rule out a difference larger than 2 points
+
+--- mirror ---
+top-1 accuracy, Python landmarks:  62.88% (188/299)
+top-1 accuracy, browser landmarks: 62.54% (187/299)
+difference: -0.33 points, 95% CI [-3.01, 2.34]
+discordant: Python right and browser wrong 9; browser right and Python wrong 8
+top-1 agreement: 84.62% (253/299)
+mean top-5 overlap: 4.12 of 5
+logit difference |a - b|, all classes and clips: mean 2.362, 95th percentile 7.646
+Unsure flag agreement: 88.63% (265/299)
+no hand detected: Python 0, browser 0 (counted as wrong)
+G4 PASS: |difference| 0.33 points (limit 2.0), 95% CI [-3.01, 2.34]; the interval reaches beyond 2 points: TOO WIDE to rule out a difference larger than 2 points

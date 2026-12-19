@@ -1,0 +1,35 @@
+TOP-1 ACCURACY ON BROWSER LANDMARKS AGAINST PYTHON LANDMARKS, PAIRED, SAME CLIPS, POOLED (G4, browser half)
+
+clips pooled: 995 (browser_all: 299; browser_extra: 696); clips in browser_extra without Python landmarks: 0
+SHA256 of the ONNX file: f3e961b0b2c9267ec2662efcf39a977718d768a5868e5dd95b18fc850cb0d6d0
+SHA256 of web/js/model.js: 20ab1cc33da72a8ac185d04411b24a1e99bb2efaa7819901f39efb6b46b8a7e3; web/js/preprocess.js: 14acd999bbf4224db07477c97b3f133fd04f424f393db7a2477862acfc14cdf8
+SHA256 of web/test/accuracy_browser_vs_python_pooled.mjs: 6f317eda2a733704c50f22cde32976893539973b7e3e390172aeccd9953340dc
+Python landmarks: data/poses and data/test_signers/poses (first 75 points). True gloss: data/csv/test.csv.
+Calibration: demo/calibration.json (default), demo/calibration_mirror.json (mirror).
+Difference = browser minus Python, in points. CI: 2000 bootstrap resamples of the clips, seed 42, percentiles 2.5 and 97.5.
+
+--- default ---
+clips pooled: 995
+top-1 accuracy, Python landmarks:  60.60% (603/995)
+top-1 accuracy, browser landmarks: 60.70% (604/995)
+difference: 0.10 points, 95% CI [-1.51, 1.81]
+discordant: Python right and browser wrong 35; browser right and Python wrong 36
+top-1 agreement: 86.23% (858/995)
+mean top-5 overlap: 4.18 of 5
+logit difference |a - b|, all classes and clips: mean 2.397, 95th percentile 7.579
+Unsure flag agreement: 88.54% (881/995)
+no hand detected: Python 0, browser 0 (counted as wrong)
+G4 PASS: |difference| 0.10 points (limit 2.0), 95% CI [-1.51, 1.81]; the whole interval is within 2 points
+
+--- mirror ---
+clips pooled: 995
+top-1 accuracy, Python landmarks:  64.52% (642/995)
+top-1 accuracy, browser landmarks: 63.72% (634/995)
+difference: -0.80 points, 95% CI [-2.41, 0.80]
+discordant: Python right and browser wrong 37; browser right and Python wrong 29
+top-1 agreement: 86.63% (862/995)
+mean top-5 overlap: 4.25 of 5
+logit difference |a - b|, all classes and clips: mean 2.130, 95th percentile 6.859
+Unsure flag agreement: 89.55% (891/995)
+no hand detected: Python 0, browser 0 (counted as wrong)
+G4 PASS: |difference| 0.80 points (limit 2.0), 95% CI [-2.41, 0.80]; the interval reaches beyond 2 points: TOO WIDE to rule out a difference larger than 2 points
