@@ -50,3 +50,21 @@ and `test\live_page.test.mjs`. Not tested with a real camera.
 The line under the answer on `live.html` (counts and milliseconds only) tells why a recording has fewer frames than the camera
 rate: the camera track's reported rate, requestVideoFrameCallback calls, frames queued, frames skipped by the page, frames the browser
 showed that got no callback ("missed", measured with presentedFrames), frames handed to MediaPipe, and MediaPipe's time per frame.
+
+**Camera capture in a worker thread.** `live.html` reads the camera frames in `js/capture_worker.js` (MediaStreamTrackProcessor on a clone of
+the camera track), crops each to the 4:3 centre region of `live_v2.py`, and passes it as an ImageBitmap to the page, in order, up to 234 frames. MediaPipe on
+the page therefore cannot make it miss frames, as in `live_v2.py`; after SPACE the page keeps processing until the queue is empty ("Analysing N frames left").
+Three ways to get frames are tried in this order: (a) the camera track is transferred to the worker, which makes the MediaStreamTrackProcessor
+(needs it in workers); (b) the page makes the MediaStreamTrackProcessor and transfers its `readable` stream to the worker (needs it on the page);
+(c) callbacks on the page, which drops frames while MediaPipe is busy. Only (c) shows the red warning, followed by the real cause: whether
+MediaStreamTrackProcessor exists on the page and in the worker, and the error name and message of each attempt. The diagnostics line says which
+path ran, and for (b) why (a) failed. Both worker paths are only tested here with stand-in streams; MDN says the API is meant for dedicated workers and shows only
+the track transfer (a); that the stream transfer (b) works in Chrome is not stated there.
+
+Memory: until MediaPipe has used them, up to 234 frames wait as ImageBitmaps of 640x480 pixels, about 234 x 640 x 480 x 4 bytes = 290 MB
+(more with a larger camera picture); each is closed after use. No cheaper way keeps the pixels as they are; compressing the frames would change them.
+`dev/fake_camera_worker.js` is a test-only stand-in camera and is not used by any page.
+
+**Reusable component and app shell.** `js/live.js` exports `mountSignToText(container, options)` returning `{ destroy() }`; `live.html` mounts it through
+`js/live_main.js`, and `app.html` (`js/app.js`) shows it in a "Sign -> text" tab, destroyed when the "Text -> sign" placeholder tab is selected.
+See `WEB_INTEGRATION.md`. Open http://127.0.0.1:8137/app.html after restarting the server. Not tested with a real camera.

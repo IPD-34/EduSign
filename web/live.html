@@ -9,22 +9,8 @@
 </head>
 <body>
   <h1>Sign to text</h1>
-  <p>Everything runs in this browser. The camera picture is never stored, saved or sent anywhere: only the landmark numbers
-    of the current recording are kept in memory. Press <strong>SPACE</strong> to start recording and <strong>SPACE</strong>
-    again to stop. Keep this tab visible.</p>
-  <p>
-    <label><input type="checkbox" id="mirror"> mirror averaging (uses the mirror calibration)</label>
-    <label><input type="checkbox" id="skeleton"> skeleton only (hide the camera picture)</label>
-  </p>
-  <p><button id="camera">Start camera</button></p>
-  <div id="view"><video id="video" muted playsinline></video><canvas id="canvas" width="640" height="480"></canvas></div>
-  <p id="notice"></p>
-  <p id="warning"></p>
-  <pre id="status">press "Start camera"</pre>
-  <pre id="answer"></pre>
-  <pre id="counts"></pre>
-  <pre id="diag"></pre>
+  <div id="app"></div>
   <script src="mediapipe/holistic.js"></script>
-  <script type="module" src="js/live.js"></script>
+  <script type="module" src="js/live_main.js"></script>
 </body>
 </html>

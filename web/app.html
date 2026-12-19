@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sign language app (local)</title>
+  <link rel="icon" href="favicon.ico">
+  <link rel="stylesheet" href="live.css">
+  <link rel="stylesheet" href="app.css">
+  <script type="importmap">{"imports":{"onnxruntime-web":"/ort/ort.wasm.min.mjs"}}</script>
+</head>
+<body>
+  <h1>Sign language app</h1>
+  <div class="tabs" role="tablist" aria-label="App sections">
+    <button type="button" role="tab" id="tab-sign" aria-controls="panel" aria-selected="true">Sign -> text</button>
+    <button type="button" role="tab" id="tab-text" aria-controls="panel" aria-selected="false">Text -> sign</button>
+  </div>
+  <div id="panel" role="tabpanel"></div>
+  <script src="mediapipe/holistic.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

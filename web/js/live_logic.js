@@ -334,3 +334,40 @@ export function capMessage(fps, cap = MAX_BUFFER) {
   if (!Number.isFinite(fps) || fps <= 0) return `recording full (${cap} frames): stopped`;
   return `recording full, about ${(cap / fps).toFixed(1)} s at ${Math.round(fps)} fps: stopped`;
 }
+
+// ---- releasing what a mounted page holds (camera tracks, worker, MediaPipe, model, listeners, bitmaps)
+// Steps are added as the resources are made and run once, by dispose(), in ascending `order` (the order of adding within one order).
+// A step that is added after dispose() has run is run at once, so a resource that arrives late (a camera that was being asked for)
+// is released too. dispose() twice returns the same promise. A step that throws does not stop the others; its message is kept in `failures`.
+export class Lifecycle {
+  constructor() {
+    this.steps = [];
+    this.disposed = false;
+    this.promise = null;
+    this.failures = [];
+  }
+
+  add(step, order = 0) {
+    if (this.disposed) return this.run(step);
+    this.steps.push({ step, order });
+    return undefined;
+  }
+
+  async run(step) {
+    try {
+      await step();
+    } catch (error) {
+      this.failures.push(String(error && error.message || error));
+    }
+  }
+
+  dispose() {
+    if (this.promise) return this.promise;
+    this.disposed = true;
+    const steps = this.steps.splice(0).map((s, i) => ({ ...s, i })).sort((a, b) => a.order - b.order || a.i - b.i);
+    this.promise = (async () => {
+      for (const { step } of steps) await this.run(step);
+    })();
+    return this.promise;
+  }
+}

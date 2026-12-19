@@ -128,7 +128,7 @@ test("replay of the synthetic fixture frames: same raw array, same (2, 128, 27) 
 });
 
 // ---- the frame queue and the drain (live_v2.py: every frame goes in, a worker processes them in order)
-import { CaptureGate, Diagnostics, FALLBACK_WARNING, FrameQueue, RecordingFlow, capMessage, captureCause, capturePlan, drain, firstWorking } from "../js/live_logic.js";
+import { CaptureGate, Diagnostics, FALLBACK_WARNING, FrameQueue, Lifecycle, RecordingFlow, capMessage, captureCause, capturePlan, drain, firstWorking } from "../js/live_logic.js";
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -401,4 +401,54 @@ test("diagnostics: the recording duration, running while recording, fixed after 
   assert.equal(d.seconds(99999), 7.8);
   assert.match(d.line(30, 99999), /\| recording 7\.8 s$/);
   assert.match(new Diagnostics("callback").line(30), /MediaPipe per frame mean - ms, max - ms$/, "no duration without begin");
+});
+
+// ---- mount / destroy: the release steps
+test("lifecycle: dispose runs every step once, in order of `order`, and a second dispose does nothing more", async () => {
+  const life = new Lifecycle();
+  const ran = [];
+  life.add(() => ran.push("model"), 40);
+  life.add(() => ran.push("track"), 10);
+  life.add(() => ran.push("worker"), 10);
+  life.add(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); ran.push("queue"); }, 20);
+  const first = life.dispose();
+  assert.equal(life.disposed, true);
+  assert.equal(life.dispose(), first, "the same promise");
+  await first;
+  await life.dispose();
+  assert.deepEqual(ran, ["track", "worker", "queue", "model"], "adding order within one order, async steps awaited");
+  assert.deepEqual(life.failures, []);
+});
+
+test("lifecycle: a resource that arrives after destroy (a camera being asked for) is released at once", async () => {
+  const life = new Lifecycle();
+  await life.dispose();
+  const stopped = [];
+  life.add(() => stopped.push("late camera"), 10);
+  await new Promise((resolve) => setTimeout(resolve, 1));
+  assert.deepEqual(stopped, ["late camera"]);
+});
+
+test("lifecycle: a step that throws does not stop the others, and the failure is kept as text", async () => {
+  const life = new Lifecycle();
+  const ran = [];
+  life.add(() => { throw new Error("already stopped"); }, 10);
+  life.add(() => ran.push("worker"), 10);
+  life.add(() => ran.push("model"), 40);
+  await life.dispose();
+  assert.deepEqual(ran, ["worker", "model"]);
+  assert.deepEqual(life.failures, ["already stopped"]);
+});
+
+test("lifecycle: a second mount has its own Lifecycle; destroying the first does not touch it", async () => {
+  const a = new Lifecycle();
+  const b = new Lifecycle();
+  const stopped = [];
+  a.add(() => stopped.push("a"));
+  b.add(() => stopped.push("b"));
+  await a.dispose();
+  assert.deepEqual(stopped, ["a"]);
+  assert.equal(b.disposed, false);
+  await b.dispose();
+  assert.deepEqual(stopped, ["a", "b"]);
 });
