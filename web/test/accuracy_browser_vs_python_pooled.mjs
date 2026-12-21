@@ -6,14 +6,18 @@
 // as demo/export_py_landmarks_json.py writes them. Only clips that have both a Python and a browser file are used.
 // Local only. Writes web/test/results_browser_accuracy_pooled.txt: aggregates only, no words, no file names.
 // Dry run on other folders (nothing is written): set POOL_PY and POOL_BROWSER to comma-separated folder lists.
+// Another model: EDUSIGN_ONNX = a weights/stgcn_v2_<name>.onnx (the rules of serve.mjs), and optionally EDUSIGN_CALIBRATION and EDUSIGN_CALIBRATION_MIRROR =
+// calibration .json files. Without them everything is as before. With any of them the results go to results_browser_accuracy_pooled_<tag>.txt,
+// never to the tracked results_browser_accuracy_pooled.txt.
 // Skips cleanly when data/web_check/browser_extra is missing or empty. The tests of the plain functions always run.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { onnxOverride } from "../serve.mjs";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const dryRun = Boolean(process.env.POOL_PY || process.env.POOL_BROWSER);
@@ -21,8 +25,26 @@ const list = (variable, fallback) => (process.env[variable] ? process.env[variab
 const PY = list("POOL_PY", [at("../../data/poses"), at("../../data/test_signers/poses")]);
 const BROWSER = list("POOL_BROWSER", [at("../../data/web_check/browser_all"), at("../../data/web_check/browser_extra")]);
 const EXTRA = BROWSER[BROWSER.length - 1];               // the folder that must exist and hold files
-const RESULTS = at("results_browser_accuracy_pooled.txt");
-const ONNX = at("../models/stgcn_v1.onnx");
+const DEFAULT_RESULTS = at("results_browser_accuracy_pooled.txt");
+const DEFAULT_ONNX = at("../models/stgcn_v1.onnx");
+const DEFAULT_CALIBRATION = [at("../../demo/calibration.json"), at("../../demo/calibration_mirror.json")];
+
+// The model files of this run. An environment variable that is set but wrong throws (it never falls back to the default silently).
+export function modelSettings(env = process.env, weights = undefined) {
+  const onnx = onnxOverride(env, weights);
+  const given = [env.EDUSIGN_CALIBRATION, env.EDUSIGN_CALIBRATION_MIRROR].map((p) => (p ? resolve(p) : null));
+  given.forEach((p, i) => {
+    if (p && !existsSync(p)) throw new Error(`${i ? "EDUSIGN_CALIBRATION_MIRROR" : "EDUSIGN_CALIBRATION"}: the file does not exist`);
+  });
+  const custom = Boolean(onnx || given[0] || given[1]);
+  const tag = [onnx && basename(onnx, ".onnx"), (given[0] || given[1]) && "custom_calibration"].filter(Boolean).join("_");
+  return {
+    custom, onnx: onnx ?? DEFAULT_ONNX, calibration: [given[0] ?? DEFAULT_CALIBRATION[0], given[1] ?? DEFAULT_CALIBRATION[1]],
+    results: custom ? at(`results_browser_accuracy_pooled_${tag}.txt`) : DEFAULT_RESULTS,
+  };
+}
+const SETTINGS = modelSettings();
+const ONNX = SETTINGS.onnx;
 const GLOSSES = at("../models/gloss_list.txt");
 const TEST_CSV = at("../../data/csv/test.csv");
 const LIMIT = 2.0;               // G4: points of top-1 accuracy
@@ -176,6 +198,32 @@ test("readNpy reads a (T, 543, 2) float64 file and keeps the first 75 points", (
   assert.throws(() => readNpy(Buffer.from("not numpy at all")), /not a \.npy file/);
 });
 
+test("modelSettings: default files and the tracked results name; any other model writes under another name", () => {
+  const plain = modelSettings({});
+  assert.deepEqual([plain.custom, plain.onnx, plain.results], [false, DEFAULT_ONNX, DEFAULT_RESULTS]);
+  assert.deepEqual(plain.calibration, DEFAULT_CALIBRATION);
+  assert.equal(basename(plain.results), "results_browser_accuracy_pooled.txt");
+  const root = mkdtempSync(resolve(tmpdir(), "settings-"));
+  try {
+    writeFileSync(resolve(root, "stgcn_v2_candidate.onnx"), "x");
+    writeFileSync(resolve(root, "cal.json"), "{}");
+    const v2 = modelSettings({ EDUSIGN_ONNX: resolve(root, "stgcn_v2_candidate.onnx") }, root);
+    assert.equal(v2.custom, true);
+    assert.equal(basename(v2.onnx), "stgcn_v2_candidate.onnx");
+    assert.equal(basename(v2.results), "results_browser_accuracy_pooled_stgcn_v2_candidate.txt");
+    assert.deepEqual(v2.calibration, DEFAULT_CALIBRATION, "the calibration files are the default ones unless named");
+    const cal = modelSettings({ EDUSIGN_CALIBRATION: resolve(root, "cal.json") });
+    assert.equal(cal.onnx, DEFAULT_ONNX);
+    assert.equal(basename(cal.results), "results_browser_accuracy_pooled_custom_calibration.txt");
+    assert.equal(basename(cal.calibration[0]), "cal.json");
+    for (const settings of [v2, cal]) assert.notEqual(settings.results, DEFAULT_RESULTS);
+    assert.throws(() => modelSettings({ EDUSIGN_CALIBRATION_MIRROR: resolve(root, "missing.json") }), /EDUSIGN_CALIBRATION_MIRROR: the file does not exist/);
+    assert.throws(() => modelSettings({ EDUSIGN_ONNX: resolve(root, "stgcn_v1.onnx") }, root), /EDUSIGN_ONNX refused/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // ---- the scoring (skipped without browser_extra; long for about 1000 clips)
 
 const clips = poolClips(PY, BROWSER);
@@ -194,7 +242,7 @@ test("accuracy on browser landmarks against Python landmarks, pooled, default an
   const column = (name) => csv[0].indexOf(name);
   const gloss = new Map(csv.slice(1).filter((r) => r.length > 1)
     .map((r) => [r[column("Video file")].replace(/\.[^.]*$/, ""), r[column("Gloss")].trim()]));
-  const calibration = { default: json(at("../../demo/calibration.json")), mirror: json(at("../../demo/calibration_mirror.json")) };
+  const calibration = { default: json(SETTINGS.calibration[0]), mirror: json(SETTINGS.calibration[1]) };
   const onnx = readFileSync(ONNX);
   const model = await createModel(onnx);
   const modes = ["default", "mirror"];
@@ -236,7 +284,8 @@ test("accuracy on browser landmarks against Python landmarks, pooled, default an
     `SHA256 of web/js/model.js: ${sha(readFileSync(at("../js/model.js")))}; web/js/preprocess.js: ${sha(readFileSync(at("../js/preprocess.js")))}`,
     `SHA256 of web/test/accuracy_browser_vs_python_pooled.mjs: ${sha(readFileSync(at("accuracy_browser_vs_python_pooled.mjs")))}`,
     "Python landmarks: data/poses and data/test_signers/poses (first 75 points). True gloss: data/csv/test.csv.",
-    "Calibration: demo/calibration.json (default), demo/calibration_mirror.json (mirror).",
+    SETTINGS.custom ? `NON-DEFAULT MODEL FILES: ONNX ${basename(ONNX)}; calibration ${basename(SETTINGS.calibration[0])} (default), ${basename(SETTINGS.calibration[1])} (mirror), SHA256 ${sha(readFileSync(SETTINGS.calibration[0]))} and ${sha(readFileSync(SETTINGS.calibration[1]))}.`
+      : "Calibration: demo/calibration.json (default), demo/calibration_mirror.json (mirror).",
     `Difference = browser minus Python, in points. CI: ${RESAMPLES} bootstrap resamples of the clips, seed ${SEED}, percentiles 2.5 and 97.5.`,
   ];
   for (const mode of modes) {
@@ -261,7 +310,7 @@ test("accuracy on browser landmarks against Python landmarks, pooled, default an
       gate(difference, ci));
   }
   text.push("");
-  if (!dryRun) writeFileSync(RESULTS, text.join("\n"));
+  if (!dryRun) writeFileSync(SETTINGS.results, text.join("\n"));
   else t.diagnostic("DRY RUN: results file not written");
   for (const line of text) if (line) t.diagnostic(line);
 });

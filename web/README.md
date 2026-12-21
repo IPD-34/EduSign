@@ -68,3 +68,31 @@ Memory: until MediaPipe has used them, up to 234 frames wait as ImageBitmaps of 
 **Reusable component and app shell.** `js/live.js` exports `mountSignToText(container, options)` returning `{ destroy() }`; `live.html` mounts it through
 `js/live_main.js`, and `app.html` (`js/app.js`) shows it in a "Sign -> text" tab, destroyed when the "Text -> sign" placeholder tab is selected.
 See `WEB_INTEGRATION.md`. Open http://127.0.0.1:8137/app.html after restarting the server. Not tested with a real camera.
+
+## Trying another model (a v2 candidate) without changing any default
+
+Candidates are `weights\stgcn_v2_<name>.onnx` (name: lower-case letters, digits and `_` only), made by `demo\export_onnx_candidate.py`. The environment variable
+`EDUSIGN_ONNX` replaces only the file served at `/models/stgcn_v1.onnx`, the one address the pages fetch the model from. Everything else (other files, headers,
+CSP, import map) is the same, and `weights\stgcn_v1.onnx` and `web\models\stgcn_v1.onnx` are not touched. Without the variable nothing changes. The server
+refuses to start (and says why) when the path is not an existing file directly inside `weights\` with such a name.
+
+Start the server with a candidate (another port, so a running server on 8137 is left alone; the variable lives only in this PowerShell window):
+
+```powershell
+$env:EDUSIGN_ONNX = 'D:\College\Projects - Resume\ASL-citizen-code\weights\stgcn_v2_baseline.onnx'; node web\serve.mjs 8138
+```
+
+It prints `serving stgcn_v2_baseline.onnx at /models/stgcn_v1.onnx instead of the v1 model`. Open http://127.0.0.1:8138/live.html. The pages still load the v1
+calibration files (`demo\calibration.json`, `demo\calibration_mirror.json`), which were fitted for the v1 model: for a candidate, temperature and the "unsure"
+threshold are not calibrated. To go back: close that window or `Remove-Item Env:EDUSIGN_ONNX`.
+
+Run the pooled browser-vs-Python accuracy harness with a candidate (slow: many minutes of CPU; run it only when you mean to):
+
+```powershell
+cd web; $env:EDUSIGN_ONNX = 'D:\College\Projects - Resume\ASL-citizen-code\weights\stgcn_v2_baseline.onnx'; node --test test/accuracy_browser_vs_python_pooled.mjs; Remove-Item Env:EDUSIGN_ONNX
+```
+
+With a non-default model the results go to `test\results_browser_accuracy_pooled_stgcn_v2_baseline.txt`, never to the tracked
+`results_browser_accuracy_pooled.txt`. Optional, for calibration files fitted to the candidate: `$env:EDUSIGN_CALIBRATION = '<default-mode .json>'` and
+`$env:EDUSIGN_CALIBRATION_MIRROR = '<mirror-mode .json>'` (the file name then ends in `_custom_calibration`). A variable that is set but wrong stops the run with a message; it
+never falls back to the default silently.
