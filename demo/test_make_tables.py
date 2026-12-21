@@ -223,6 +223,62 @@ class WriterTests(Base):
         self.assertIn("not a parity file of export_onnx_candidate.py", text)
 
 
+class BrowserFilesTests(Base):
+    def make_files(self):
+        folder = self.root / "web" / "test"
+        folder.mkdir(parents=True)
+        real = need("browser").read_bytes()
+        names = ["results_browser_accuracy_pooled.txt", "results_browser_accuracy_pooled_stgcn_v2_baseline_custom_calibration.txt",
+                 "results_browser_accuracy_pooled_stgcn_v2_mirror_custom_calibration.txt"]
+        for name in names:
+            (folder / name).write_bytes(real)
+        return [folder / n for n in names]
+
+    def test_t5_has_one_labelled_block_with_its_own_source_line_per_file(self):
+        files = self.make_files()
+        text, status = self.tables(parity=need("parity"), browser=files)
+        self.assertEqual(status["T5"], "complete")
+        for label in ("*v1 (tracked default file)*", "*tag: stgcn_v2_baseline_custom_calibration*", "*tag: stgcn_v2_mirror_custom_calibration*"):
+            self.assertIn(label, text)
+        self.assertLess(text.index("v1 (tracked default file)"), text.index("tag: stgcn_v2_baseline"))
+        self.assertLess(text.index("tag: stgcn_v2_baseline"), text.index("tag: stgcn_v2_mirror"))
+        for path in files:
+            self.assertIn(f"Source: {path.name} ({mt.sha8(path)}).", text)
+        self.assertEqual(text.count("| default | 995 | 60.60% (603/995) | 60.70% (604/995) |"), 3)
+
+    def test_without_a_browser_argument_every_pooled_file_that_exists_is_listed(self):
+        self.make_files()
+        (self.root / "web" / "test" / "results_browser_accuracy_pooled_notes.md").write_text("not a result", encoding="utf-8")
+        (self.root / "web" / "test" / "results_browser_accuracy.txt").write_text("the non-pooled file is not part of this", encoding="utf-8")
+        saved = mt.ROOT
+        mt.ROOT = self.root
+        try:
+            self.assertEqual([p.name for p in mt.browser_files(None)], ["results_browser_accuracy_pooled.txt",
+                             "results_browser_accuracy_pooled_stgcn_v2_baseline_custom_calibration.txt",
+                             "results_browser_accuracy_pooled_stgcn_v2_mirror_custom_calibration.txt"])
+            text, status = self.tables(parity=need("parity"), browser=None)
+        finally:
+            mt.ROOT = saved
+        self.assertEqual(status["T5"], "complete")
+        self.assertEqual(text.count("| default | 995 |"), 3)
+
+    def test_an_unusable_file_among_good_ones_is_named_and_makes_t5_incomplete(self):
+        files = self.make_files()
+        files[2].write_text("garbage\n", encoding="utf-8")
+        text, status = self.tables(parity=need("parity"), browser=files)
+        self.assertEqual(status["T5"], "partial")
+        self.assertIn("results_browser_accuracy_pooled_stgcn_v2_mirror_custom_calibration.txt: could not be used", text)
+        self.assertEqual(text.count("| default | 995 |"), 2)
+
+    def test_a_missing_file_says_not_available_yet_and_the_rest_goes_on(self):
+        files = self.make_files()
+        files[1].unlink()
+        text, status = self.tables(parity=need("parity"), browser=files)
+        self.assertEqual(status["T5"], "partial")
+        self.assertIn("*tag: stgcn_v2_baseline_custom_calibration*\n\nnot available yet.", text)
+        self.assertEqual(text.count("| default | 995 |"), 2)
+
+
 class BehaviourTests(Base):
     def test_everything_missing_says_not_available_yet_and_lists_the_tables(self):
         text, status = self.tables()

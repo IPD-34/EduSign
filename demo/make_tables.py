@@ -14,7 +14,8 @@ Sources and the writers that produce them:
         SIGNER-LEVEL BOOTSTRAP); baseline_vs_mirror.txt has the baseline as checkpoint A and the mirror-trained one as B (run_training_pipeline.py stage 4)
   --calibration-report (default: every *_report.txt of <eval-dir> that starts like one)   calibrate_checkpoint.py report_lines
   --parity (default demo/results_onnx_parity.txt, the v1 table) and <eval-dir>/stgcn_v2_*_parity.txt   onnx_parity.py / export_onnx_candidate.py
-  --browser (default web/test/results_browser_accuracy_pooled.txt)   accuracy_browser_vs_python_pooled.mjs
+  --browser (repeatable; default: every web/test/results_browser_accuracy_pooled*.txt that exists, the tracked v1 file first, then the tagged v2 files)
+        accuracy_browser_vs_python_pooled.mjs; T5 has one block per file, labelled by its tag, each with its own source line
 The only file written is --out, which must be under data\\ (git-ignored): it is written to a temporary name and renamed.
 """
 import argparse
@@ -386,6 +387,26 @@ def table_t4(loader, eval_dir, given):
     return lines, "complete" if not problems else "partial", used
 
 
+BROWSER_GLOB = "results_browser_accuracy_pooled*.txt"
+BROWSER_PREFIX = "results_browser_accuracy_pooled"
+
+
+def browser_files(given):
+    """The browser result files of T5: the ones given (a path or a list), else every web/test/results_browser_accuracy_pooled*.txt that exists,
+    the tracked default file first and the tagged ones after it in name order."""
+    if given is None:
+        folder = ROOT / "web" / "test"
+        return sorted(folder.glob(BROWSER_GLOB), key=lambda p: (p.name != BROWSER_PREFIX + ".txt", p.name)) if folder.is_dir() else []
+    return [Path(p) for p in (given if isinstance(given, (list, tuple)) else [given])]
+
+
+def browser_label(path):
+    """'v1 (tracked default file)' for results_browser_accuracy_pooled.txt, else the tag after the prefix (for example stgcn_v2_mirror_custom_calibration)."""
+    stem = Path(path).stem
+    tag = stem[len(BROWSER_PREFIX):].lstrip("_") if stem.startswith(BROWSER_PREFIX) else stem
+    return f"tag: {tag}" if tag else "v1 (tracked default file)"
+
+
 def table_t5(loader, eval_dir, parity, browser):
     lines = ["## T5. ONNX parity with PyTorch, and browser landmarks against Python landmarks", ""]
     used, parts = [], 0
@@ -412,21 +433,31 @@ def table_t5(loader, eval_dir, parity, browser):
                           parity_rows)
     else:
         lines.append(NOT_YET + ".")
-    state, parsed = loader.get(browser, parse_browser)
     lines += ["", "**Browser landmarks against Python landmarks** (top-1 accuracy on the same clips; difference = browser minus Python, in points, with the "
-                  "95% bootstrap interval over clips)", ""]
-    if state == "ok":
-        parts += 1
-        used.append(Path(browser))
-        body = [[mode, v["python"][2], f"{v['python'][0]}% ({v['python'][1]}/{v['python'][2]})", f"{v['browser'][0]}% ({v['browser'][1]}/{v['browser'][2]})",
-                 f"{v['difference'][0]} [{v['difference'][1]}, {v['difference'][2]}]", f"{v['agreement'][0]}%", f"{v['unsure'][0]}%"]
-                for mode, v in parsed.items()]
-        lines += md_table(["mode", "clips", "Python landmarks top-1", "browser landmarks top-1", "difference [95% interval]", "top-1 agreement",
-                           "Unsure-flag agreement"], body)
-    else:
-        lines.append(NOT_YET + (f" ({parsed})" if state == "unreadable" else "") + ".")
+                  "95% bootstrap interval over clips; one block per result file)"]
+    browser_ok = 0
+    paths = browser_files(browser)
+    if not paths:
+        lines += ["", NOT_YET + "."]
+    for path in paths:
+        state, parsed = loader.get(path, parse_browser)
+        lines += ["", f"*{browser_label(path)}*", ""]
+        if state == "ok":
+            browser_ok += 1
+            used.append(Path(path))
+            body = [[mode, v["python"][2], f"{v['python'][0]}% ({v['python'][1]}/{v['python'][2]})", f"{v['browser'][0]}% ({v['browser'][1]}/{v['browser'][2]})",
+                     f"{v['difference'][0]} [{v['difference'][1]}, {v['difference'][2]}]", f"{v['agreement'][0]}%", f"{v['unsure'][0]}%"]
+                    for mode, v in parsed.items()]
+            lines += md_table(["mode", "clips", "Python landmarks top-1", "browser landmarks top-1", "difference [95% interval]", "top-1 agreement",
+                               "Unsure-flag agreement"], body)
+            lines.append(f"Source: {Path(path).name} ({sha8(path)}).")
+        else:
+            lines.append(NOT_YET + (f" ({parsed})" if state == "unreadable" else "") + ".")
+            if state == "unreadable":
+                notes.append(f"{Path(path).name}: could not be used ({parsed}).")
+    parts += 1 if browser_ok else 0
     lines += notes
-    return lines, "complete" if parts == 2 and not notes else ("partial" if parts else "missing"), used
+    return lines, "complete" if parts == 2 and not notes and browser_ok == len(paths) else ("partial" if parts else "missing"), used
 
 
 # ---- the program
@@ -438,7 +469,7 @@ def parse(argv=None):
     parser.add_argument("--calibration-report", type=Path, action="append", help="a <prefix>_report.txt of calibrate_checkpoint.py (repeatable); "
                         "default: those found in --eval-dir")
     parser.add_argument("--parity", type=Path, default=ROOT / "demo" / "results_onnx_parity.txt")
-    parser.add_argument("--browser", type=Path, default=ROOT / "web" / "test" / "results_browser_accuracy_pooled.txt")
+    parser.add_argument("--browser", type=Path, action="append", help="a results_browser_accuracy_pooled*.txt (repeatable); default: all that exist in web\\test")
     return parser.parse_args(argv)
 
 
