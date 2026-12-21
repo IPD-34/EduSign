@@ -210,10 +210,20 @@ class WriterTests(Base):
         self.assertEqual(mode["clips"][:2], ("120", str(stats["top1"])))
         text, status = self.tables()                                                              # found by itself in the eval folder
         self.assertEqual(status["T4"], "complete")
-        self.assertIn(f"| x.pt | default mode | 120 | {stats['top1']} | {values['temperature']!r} | {stats['ece_before']:.4f} -> {stats['ece_after']:.4f} |", text)
+        self.assertIn(f"| cal (x.pt) | default mode | 120 | {stats['top1']} | {values['temperature']!r} | {stats['ece_before']:.4f} -> {stats['ece_after']:.4f} |", text)
         self.assertIn(f"{100 - float(mode['kept'][0]):.1f}%", text)
         self.assertIn(f"cal_report.txt ({mt.sha8(report)})", text)
         self.assertEqual(self.tables(calibration_report=[report])[1]["T4"], "complete")
+
+    def test_two_reports_with_the_same_checkpoint_file_name_are_told_apart_in_t4(self):
+        # found in the rehearsal: both variants' checkpoints are called best.pt, so the rows were identical in the label column
+        first, _, _ = real_calibration_report(self.eval_dir)
+        second = self.eval_dir / "other_report.txt"
+        second.write_text(first.read_text(encoding="utf-8"), encoding="utf-8")
+        text, status = self.tables(calibration_report=[first, second])
+        self.assertEqual(status["T4"], "complete")
+        self.assertIn("| cal (x.pt) | default mode |", text)
+        self.assertIn("| other (x.pt) | default mode |", text)
 
     def test_a_parity_file_of_the_candidate_exporter_is_not_a_hand_typed_fixture_here(self):
         # export_onnx_candidate.main builds its text inline (it needs onnx and a model), so no real writer output exists to parse; a wrong file is refused

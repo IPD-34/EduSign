@@ -374,7 +374,7 @@ def table_t4(loader, eval_dir, given):
         used.append(path)
         for label, v in parsed["modes"].items():
             kept = v["kept"][0]
-            body.append([parsed["checkpoint"] or Path(path).stem.removesuffix("_report"), label, v["clips"][0], v["clips"][1], v["temperature"][0],
+            body.append([Path(path).stem.removesuffix("_report") + (f" ({parsed['checkpoint']})" if parsed["checkpoint"] else ""), label, v["clips"][0], v["clips"][1], v["temperature"][0],
                          f"{v['ece'][1]} -> {v['ece'][2]}", v["conf_threshold"][0], v["min_coverage"][0], f"{kept}%", f"{100 - float(kept):.1f}%",
                          f"{v['low_coverage'][0]}%"])
     if not body:
