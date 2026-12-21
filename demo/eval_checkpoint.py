@@ -10,6 +10,9 @@ mirror_tta.mirror on the raw landmarks before the unchanged preprocess; default 
 original + logits of the mirrored) / 2 (live_v2.sign_logits); 95% bootstrap over clips = reliability_eval.boot_ci (2000 resamples, seed 42).
 Checkpoints: a plain state dict of the network (the released weights, recognised by their SHA256, and best.pt / last.pt of train_stgcn.py share
 this format and keys); anything else (resume.pt, a whole pickled model, other keys or shapes) stops with an error.
+A separate section at the END of the results, "SIGNER-LEVEL BOOTSTRAP", resamples the signers (not the clips) with replacement, pools the clips of the chosen
+signers, 2000 resamples, seed 42 in its own numpy Generator (the clip-level draws above it are untouched), 95% percentile interval; for two checkpoints the
+same signer resample is used for A and B. With so few signers it is wide and rough: it is reported next to, never instead of, the clip-level interval.
 --set sealed refuses unless --allow-sealed is given. Results and the per-clip logits are written under data/ (git-ignored): <out>, and next to it
 <out stem>_A.npy and _B.npy ((2, N, 2731) float32: [0] default, [1] mirror V2) and <out stem>_truth.npy ((2, N) int64: true class, anonymous signer
 number). The printed and saved results hold aggregate numbers only: no clip, gloss or participant name.
@@ -128,6 +131,60 @@ def paired(hits_a, hits_b):
     return {"mean": mean, "low": low, "high": high, "b_only": int((diff > 0).sum()), "a_only": int((diff < 0).sum()), "both_or_neither": int((diff == 0).sum())}
 
 
+SIGNER_BOOT, SIGNER_SEED = 2000, 42
+
+
+def signer_resamples(n_signers):
+    """(2000, n_signers) signer numbers drawn with replacement; always the same draw for the same number of signers (own Generator, seed 42)."""
+    return np.random.default_rng(SIGNER_SEED).integers(0, n_signers, (SIGNER_BOOT, n_signers))
+
+
+def signer_ci(values, signer, n_signers):
+    """Pooled mean of a per-clip array and its 95% percentile interval when the SIGNERS are resampled with replacement and all clips of the
+    chosen signers are pooled (a signer drawn twice counts twice). Works for hits and for per-clip differences B - A (same resample for both)."""
+    values = np.asarray(values, float)
+    sums = np.bincount(signer, weights=values, minlength=n_signers)
+    sizes = np.bincount(signer, minlength=n_signers).astype(float)
+    idx = signer_resamples(n_signers)
+    boot = sums[idx].sum(axis=1) / sizes[idx].sum(axis=1)
+    low, high = np.percentile(boot, [2.5, 97.5])
+    return float(sums.sum() / sizes.sum()), float(low), float(high)
+
+
+def signer_means(values, signer, n_signers):
+    """Mean of a per-clip array inside each signer."""
+    return np.bincount(signer, weights=np.asarray(values, float), minlength=n_signers) / np.bincount(signer, minlength=n_signers)
+
+
+def signer_section(results, signer, n_signers):
+    """The new section: signer-level intervals for each checkpoint (default and mirror V2, top-1 and top-5, pooled) and, with two checkpoints,
+    the paired differences with the SAME signer resample, per signer A / B / difference, and 'B better in k of N signers'."""
+    S = n_signers
+    where = f"{S} signers, {SIGNER_BOOT} resamples, seed {SIGNER_SEED}"
+    lines = [f"SIGNER-LEVEL BOOTSTRAP (new section; the signers are resampled with replacement, all clips of the chosen signers are pooled; {where}; 95% percentile interval)",
+             f"With only {S} signers this interval is wide and rough: it is reported next to, never instead of, the clip-level intervals above."]
+    for tag in results:
+        for mode, title in (("default", "default"), ("mirror", "mirror V2")):
+            for k, top in ((0, "top-1"), (1, "top-5")):
+                mean, low, high = signer_ci(results[tag][mode][k], signer, S)
+                lines.append(f"checkpoint {tag} pooled {title} {top}: {pct(mean)} [{pct(low)}, {pct(high)}] (95% bootstrap over {S} signers)")
+    if "B" in results:
+        lines += ["", f"SIGNER-LEVEL PAIRED DIFFERENCES, B minus A (the same signer resample is used for A and B; {where})"]
+        for label, a_mode, b_mode in (("B default minus A default", "default", "default"), ("B mirror V2 minus A mirror V2", "mirror", "mirror"),
+                                      ("B default minus A mirror V2", "mirror", "default")):
+            lines.append(label)
+            for k, top in ((0, "top-1"), (1, "top-5")):
+                a, b = np.asarray(results["A"][a_mode][k], float), np.asarray(results["B"][b_mode][k], float)
+                mean, low, high = signer_ci(b - a, signer, S)
+                per_a, per_b = signer_means(a, signer, S), signer_means(b, signer, S)
+                better, equal = int((per_b > per_a).sum()), int((per_b == per_a).sum())
+                lines.append(f"  {top}: {100 * mean:+.2f} points [{100 * low:+.2f}, {100 * high:+.2f}] (95% bootstrap over {S} signers); "
+                             f"B better in {better} of {S} signers (equal in {equal})")
+                for i in range(S):
+                    lines.append(f"    signer {i + 1}: A {pct(per_a[i])}, B {pct(per_b[i])}, difference {100 * (per_b[i] - per_a[i]):+.2f} points")
+    return lines
+
+
 def pct(x):
     return f"{100 * x:.2f}%"
 
@@ -221,6 +278,7 @@ def main(argv=None):
         lines += comparison("B mirror V2 minus A mirror V2", A["mirror"], B["mirror"])
         lines += comparison("B default minus A mirror V2 (does training with the mirror beat the test-time mirror?)", A["mirror"], B["default"])
     lines += ["", f"per-clip logits: {out.stem}_A.npy" + (f", {out.stem}_B.npy" if args.ckpt_b else "") + f"; labels and anonymous signer numbers: {out.stem}_truth.npy"]
+    lines += ["", *signer_section(results, signer, n_signers)]            # new, appended: nothing above it changes
     text = "\n".join(lines)
     print(text)
     out.write_bytes((text + "\n").encode("utf-8"))

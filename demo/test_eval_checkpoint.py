@@ -123,5 +123,161 @@ class Tests(unittest.TestCase):
             print(f"\nformat detected: released file -> {kind_released}\n                 other file with the same keys -> {kind}")
 
 
+# ---- signer-level bootstrap (synthetic data only: fake ids, no model, no files of the project)
+
+GOLDEN_A = 'CHECKPOINT EVALUATION (numbers only: no clip, gloss or participant name)\n\nset: test signers, 40 clips, 5 signers; dtype float32; device cpu; batches of 50\ndefault = one pass; mirror V2 = (original + mirrored logits) / 2; top-1 and top-5 by softmax rank\ncheckpoint A: a.pt, SHA256 baf2539bcad4c55d719a161c042b6787b5498b12fc45165f967ceba677a92278; format: fake format\n\ncheckpoint A\ngroup     clips     default top-1   default top-5   mirror V2 top-1 mirror V2 top-5\nsigner 1      8        1/8 12.50%      1/8 12.50%        3/8 37.50%      5/8 62.50%\nsigner 2      6        1/6 16.67%      2/6 33.33%        2/6 33.33%      3/6 50.00%\nsigner 3      7        2/7 28.57%      3/7 42.86%        2/7 28.57%      4/7 57.14%\nsigner 4      9        2/9 22.22%      3/9 33.33%        5/9 55.56%      6/9 66.67%\nsigner 5     10       2/10 20.00%     5/10 50.00%       4/10 40.00%     4/10 40.00%\npooled       40       8/40 20.00%    14/40 35.00%      16/40 40.00%    22/40 55.00%\npooled default top-1: 20.00% [7.50%, 32.50%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled default top-5: 35.00% [20.00%, 50.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled mirror V2 top-1: 40.00% [25.00%, 55.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled mirror V2 top-5: 55.00% [40.00%, 70.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\n\nper-clip logits: r_A.npy; labels and anonymous signer numbers: r_truth.npy\n'
+
+GOLDEN_AB = 'CHECKPOINT EVALUATION (numbers only: no clip, gloss or participant name)\n\nset: test signers, 40 clips, 5 signers; dtype float32; device cpu; batches of 50\ndefault = one pass; mirror V2 = (original + mirrored logits) / 2; top-1 and top-5 by softmax rank\ncheckpoint A: a.pt, SHA256 baf2539bcad4c55d719a161c042b6787b5498b12fc45165f967ceba677a92278; format: fake format\ncheckpoint B: b.pt, SHA256 8c8518c8be0b6b67668c6a736aa86919157609adb72d106ac499764cd896bce6; format: fake format\n\ncheckpoint A\ngroup     clips     default top-1   default top-5   mirror V2 top-1 mirror V2 top-5\nsigner 1      8        1/8 12.50%      1/8 12.50%        3/8 37.50%      5/8 62.50%\nsigner 2      6        1/6 16.67%      2/6 33.33%        2/6 33.33%      3/6 50.00%\nsigner 3      7        2/7 28.57%      3/7 42.86%        2/7 28.57%      4/7 57.14%\nsigner 4      9        2/9 22.22%      3/9 33.33%        5/9 55.56%      6/9 66.67%\nsigner 5     10       2/10 20.00%     5/10 50.00%       4/10 40.00%     4/10 40.00%\npooled       40       8/40 20.00%    14/40 35.00%      16/40 40.00%    22/40 55.00%\npooled default top-1: 20.00% [7.50%, 32.50%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled default top-5: 35.00% [20.00%, 50.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled mirror V2 top-1: 40.00% [25.00%, 55.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled mirror V2 top-5: 55.00% [40.00%, 70.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\n\ncheckpoint B\ngroup     clips     default top-1   default top-5   mirror V2 top-1 mirror V2 top-5\nsigner 1      8        4/8 50.00%      6/8 75.00%        1/8 12.50%      4/8 50.00%\nsigner 2      6        3/6 50.00%      3/6 50.00%        2/6 33.33%      2/6 33.33%\nsigner 3      7        3/7 42.86%      3/7 42.86%        4/7 57.14%      5/7 71.43%\nsigner 4      9        3/9 33.33%      3/9 33.33%        4/9 44.44%      6/9 66.67%\nsigner 5     10       3/10 30.00%     4/10 40.00%       5/10 50.00%     5/10 50.00%\npooled       40      16/40 40.00%    19/40 47.50%      16/40 40.00%    22/40 55.00%\npooled default top-1: 40.00% [25.00%, 55.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled default top-5: 47.50% [32.50%, 62.50%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled mirror V2 top-1: 40.00% [25.00%, 55.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\npooled mirror V2 top-5: 55.00% [40.00%, 70.00%] (95% bootstrap over clips, 2000 resamples, seed 42)\n\nPAIRED DIFFERENCES, B minus A (same clips; interval = 95% bootstrap over clips, 2000 resamples, seed 42)\nB default minus A default\n  top-1: +20.00 points [+7.50, +35.00]; discordant clips: only B right 9, only A right 1, same 30\n  top-5: +12.50 points [-5.00, +27.50]; discordant clips: only B right 8, only A right 3, same 29\nB mirror V2 minus A mirror V2\n  top-1: +0.00 points [-15.00, +15.00]; discordant clips: only B right 5, only A right 5, same 30\n  top-5: +0.00 points [-15.00, +15.00]; discordant clips: only B right 5, only A right 5, same 30\nB default minus A mirror V2 (does training with the mirror beat the test-time mirror?)\n  top-1: +0.00 points [-15.00, +15.00]; discordant clips: only B right 5, only A right 5, same 30\n  top-5: -7.50 points [-20.00, +5.00]; discordant clips: only B right 2, only A right 5, same 33\n\nper-clip logits: r_A.npy, r_B.npy; labels and anonymous signer numbers: r_truth.npy\n'
+
+
+def fake_world():
+    counts = [8, 6, 7, 9, 10]
+    rows = []
+    for s, n in enumerate(counts):
+        for j in range(n):
+            rows.append({"clip_id": f"{100 + s}-TEST {j}", "signer": f"S{101 + s}", "gloss": "g", "class_index": str((s * 3 + j) % 10)})
+    truth = np.array([int(r["class_index"]) for r in rows])
+
+    def logits_for(seed, boost):
+        rng = np.random.default_rng(seed)
+        out = rng.normal(size=(2, len(rows), 2731)).astype(np.float32)
+        for m in range(2):
+            for i, t in enumerate(truth):
+                out[m, i, t] += boost[m] * (1 + (i % 3))
+        return out
+    return rows, {"A": logits_for(1, (1.2, 1.6)), "B": logits_for(2, (1.5, 1.8))}
+
+
+def run_fake_main(folder, with_b):
+    """ec.main with the index, the model loading and the scoring replaced by fake data; returns the text of the results file."""
+    import contextlib
+    import io
+    rows, logits = fake_world()
+    folder = Path(folder)
+    for name in ("a.pt", "b.pt"):
+        (folder / name).write_bytes(name.encode())
+    saved = (ec.DATA, ec.read_index, ec.load_model, ec.score)
+    ec.DATA = folder
+    ec.read_index = lambda set_name, max_clips=None: (rows, folder)
+    ec.load_model = lambda path, dtype, device: (Path(path).stem.upper(), "fake format")
+    ec.score = lambda model, rows_, poses, dtype, device: logits[model]
+    try:
+        argv = ["--ckpt", str(folder / "a.pt"), "--out", str(folder / "res" / "r.txt")] + (["--ckpt-b", str(folder / "b.pt")] if with_b else [])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            ec.main(argv)
+    finally:
+        ec.DATA, ec.read_index, ec.load_model, ec.score = saved
+    return (folder / "res" / "r.txt").read_text(encoding="utf-8")
+
+
+def hand_percentiles(sums, sizes, idx):
+    """The same statistic as signer_ci, written out with plain loops."""
+    values = []
+    for row in idx:
+        values.append(sum(sums[s] for s in row) / sum(sizes[s] for s in row))
+    return float(np.percentile(values, 2.5)), float(np.percentile(values, 97.5))
+
+
+class SignerBootstrapTests(unittest.TestCase):
+    # 3 signers with 2, 2 and 4 clips: signer 0 right on both, signer 1 on one, signer 2 on two of four
+    HITS = np.array([1, 1, 0, 1, 1, 1, 0, 0], float)
+    SIGNER = np.array([0, 0, 1, 1, 2, 2, 2, 2])
+
+    def test_hand_computed_three_signers(self):
+        per = ec.signer_means(self.HITS, self.SIGNER, 3)
+        self.assertEqual(per.tolist(), [1.0, 0.5, 0.5], "accuracy per signer, by hand")
+        mean, low, high = ec.signer_ci(self.HITS, self.SIGNER, 3)
+        self.assertEqual(mean, 5 / 8, "pooled: 5 of 8 clips")
+        idx = np.random.default_rng(42).integers(0, 3, (2000, 3))
+        want_low, want_high = hand_percentiles([2, 1, 2], [2, 2, 4], idx)
+        self.assertEqual((low, high), (want_low, want_high))
+        self.assertLessEqual(low, mean)
+        self.assertGreaterEqual(high, mean)
+        self.assertLess(low, high)
+        self.assertEqual(ec.signer_resamples(3).shape, (2000, 3))
+        self.assertTrue(((ec.signer_resamples(3) >= 0) & (ec.signer_resamples(3) < 3)).all())
+
+    def test_all_correct_gives_a_degenerate_interval(self):
+        self.assertEqual(ec.signer_ci(np.ones(8), self.SIGNER, 3), (1.0, 1.0, 1.0))
+        self.assertEqual(ec.signer_ci(np.zeros(8), self.SIGNER, 3), (0.0, 0.0, 0.0))
+
+    def test_one_signer_all_wrong_pulls_the_lower_bound_below_the_point_estimate(self):
+        signer = np.repeat([0, 1, 2], 4)
+        hits = np.array([1] * 4 + [1] * 4 + [0] * 4, float)
+        mean, low, high = ec.signer_ci(hits, signer, 3)
+        self.assertAlmostEqual(mean, 2 / 3)
+        self.assertLess(low, mean)
+        self.assertEqual(high, 1.0, "some resamples never draw the wrong signer")
+        self.assertEqual(low, 0.0, "all three draws the wrong signer has probability 1/27 = 3.7%, above 2.5%, so the lower bound is 0")
+
+    def test_paired_difference_uses_the_same_resample_for_a_and_b(self):
+        a = np.array([1, 0, 0, 1, 0, 0, 1, 1], float)
+        b = np.array([1, 1, 0, 1, 1, 1, 0, 0], float)
+        mean, low, high = ec.signer_ci(b - a, self.SIGNER, 3)
+        idx = np.random.default_rng(42).integers(0, 3, (2000, 3))
+        sizes = np.array([2, 2, 4], float)
+        sums_a, sums_b = np.bincount(self.SIGNER, weights=a), np.bincount(self.SIGNER, weights=b)
+        one_draw = [(sums_b[r].sum() - sums_a[r].sum()) / sizes[r].sum() for r in idx]
+        self.assertEqual((low, high), (float(np.percentile(one_draw, 2.5)), float(np.percentile(one_draw, 97.5))))
+
+    def test_only_the_same_resample_makes_this_difference_exact(self):
+        # 3 signers of 4 clips; A is right on 0, 1 and 2 clips of them, B on exactly one clip more in EVERY signer: the difference is +25 points
+        # whatever signers are drawn, but only if A and B are drawn together (independent draws would give a wide interval around 25)
+        signer = np.repeat([0, 1, 2], 4)
+        a = np.array([0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0], float)
+        b = np.array([1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0], float)
+        self.assertEqual(ec.signer_ci(b - a, signer, 3), (0.25, 0.25, 0.25))
+        idx, other = ec.signer_resamples(3), np.random.default_rng(43).integers(0, 3, (2000, 3))
+        sums_a, sums_b, sizes = np.bincount(signer, weights=a), np.bincount(signer, weights=b), np.full(3, 4.0)
+        separate = [sums_b[r2].sum() / sizes[r2].sum() - sums_a[r1].sum() / sizes[r1].sum() for r1, r2 in zip(idx, other)]
+        self.assertGreater(float(np.percentile(separate, 97.5) - np.percentile(separate, 2.5)), 0.2, "with separate draws the interval is wide")
+
+    def test_b_identical_to_a_gives_zero_and_an_interval_of_zero(self):
+        results = {"A": {"default": (self.HITS, self.HITS), "mirror": (self.HITS, self.HITS)}}
+        results["B"] = {"default": (self.HITS.copy(), self.HITS.copy()), "mirror": (self.HITS.copy(), self.HITS.copy())}
+        self.assertEqual(ec.signer_ci(results["B"]["default"][0] - results["A"]["default"][0], self.SIGNER, 3), (0.0, 0.0, 0.0))
+        text = "\n".join(ec.signer_section(results, self.SIGNER, 3))
+        self.assertIn("+0.00 points [+0.00, +0.00]", text)
+        self.assertIn("B better in 0 of 3 signers (equal in 3)", text)
+        self.assertNotIn("B better in 1 of 3", text)
+
+    def test_the_section_reports_the_number_of_signers_and_the_warning(self):
+        results = {t: {"default": (self.HITS, self.HITS), "mirror": (self.HITS, self.HITS)} for t in "AB"}
+        lines = ec.signer_section(results, self.SIGNER, 3)
+        text = "\n".join(lines)
+        self.assertIn("With only 3 signers this interval is wide and rough: it is reported next to, never instead of, the clip-level intervals above.", text)
+        for line in lines:
+            if "[" in line and "%" in line or "points [" in line:
+                self.assertIn("3 signers", line)
+        self.assertEqual(sum("checkpoint" in l and "pooled" in l for l in lines), 8)
+        self.assertIn("seed 42", text)
+        self.assertEqual(ec.signer_section({"A": results["A"]}, self.SIGNER, 3), ec.signer_section({"A": results["A"]}, self.SIGNER, 3))
+        self.assertNotIn("PAIRED", "\n".join(ec.signer_section({"A": results["A"]}, self.SIGNER, 3)))
+
+    def test_same_seed_gives_identical_output(self):
+        with tempfile.TemporaryDirectory() as f1, tempfile.TemporaryDirectory() as f2:
+            self.assertEqual(run_fake_main(f1, True), run_fake_main(f2, True))
+
+    def test_the_clip_level_text_is_byte_identical_to_the_one_before_the_change(self):
+        with tempfile.TemporaryDirectory() as f1, tempfile.TemporaryDirectory() as f2:
+            single, both = run_fake_main(f1, False), run_fake_main(f2, True)
+        for text, golden in ((single, GOLDEN_A), (both, GOLDEN_AB)):
+            self.assertTrue(text.startswith(golden), "everything the old code wrote is still there, unchanged, in front")
+            added = text[len(golden):]
+            self.assertTrue(added.startswith("\nSIGNER-LEVEL BOOTSTRAP"), "the only addition is the new section at the end")
+            self.assertEqual(added.count("SIGNER-LEVEL BOOTSTRAP"), 1)
+        self.assertIn("SIGNER-LEVEL PAIRED DIFFERENCES", both[len(GOLDEN_AB):])
+        self.assertNotIn("PAIRED", single[len(GOLDEN_A):])
+        self.assertIn("5 signers", both[len(GOLDEN_AB):])
+        self.assertNotIn("TEST", both, "no clip id in the output")
+
+    def test_the_clip_level_generator_is_not_used_or_disturbed(self):
+        values = np.array([1, 0, 1, 1, 0, 0, 1, 0, 1, 1], float)
+        before = ec.boot_ci(values)
+        ec.signer_ci(self.HITS, self.SIGNER, 3)
+        self.assertEqual(tuple(map(float, ec.boot_ci(values))), tuple(map(float, before)))
+        self.assertIsNot(ec.signer_resamples(3), ec.signer_resamples(3), "a fresh generator each time: no shared state")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
