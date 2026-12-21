@@ -1,0 +1,184 @@
+"""Tests of run_training_pipeline.py and export_onnx_candidate.py: tiny, pilot data only (data/train_landmarks_pilot, 64 clips, 1 epoch where training runs).
+    .venv_train\\Scripts\\python.exe demo\\test_run_training_pipeline.py
+Scratch folders are made under data/pipeline_test_tmp (git-ignored) and removed at the end. The real data/train_landmarks, .venv and sealed signers are not used.
+"""
+import contextlib
+import importlib.util
+import io
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np
+import torch
+
+import export_onnx_candidate as xc
+import run_training_pipeline as rp
+
+PILOT = rp.DATA / "train_landmarks_pilot"
+BASE = rp.DATA / "pipeline_test_tmp"
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+SCRIPT = Path(rp.__file__)
+
+
+def setUpModule():
+    BASE.mkdir(exist_ok=True)
+
+
+def tearDownModule():
+    if BASE.resolve() == (rp.DATA / "pipeline_test_tmp").resolve() and BASE.is_dir():
+        shutil.rmtree(BASE)                                   # the scratch folder of these tests only
+
+
+def folders(name):
+    root = BASE / name
+    return ["--out-dir", str(root / "train"), "--eval-dir", str(root / "eval"), "--onnx-dir", str(root / "onnx"), "--data-dir", str(PILOT),
+            "--device", DEVICE], root
+
+
+class Tests(unittest.TestCase):
+    def test_1_dry_run_prints_the_plan_and_writes_nothing(self):
+        args, root = folders("t1")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(rp.main(["--dry-run", "--epochs", "1", "--max-clips", "64", *args]), 0)
+        text = buffer.getvalue()
+        print("\n" + text)
+        for stage in rp.STAGE_NAMES.values():
+            self.assertIn(stage, text)
+        self.assertIn("dry run: nothing was written", text)
+        self.assertFalse(root.exists(), "the dry run created output folders")
+        self.assertIn("held-out clips", text)
+
+    def test_2_preflight_refuses_a_folder_with_no_held_out_clips(self):
+        import csv
+        with open(rp.DATA / "csv" / "train.csv", newline="", encoding="utf-8") as f:
+            participants = [r["Participant ID"] for r in csv.DictReader(f)]
+        held = rp.t.signer_split(participants)
+        own = [i for i, p in enumerate(participants) if p not in held][:6]
+        fake = BASE / "t2_fake_chunks"
+        fake.mkdir(parents=True, exist_ok=True)
+        np.savez(fake / "chunk_0000.npz", clip_id=np.array(own, np.int64), gloss_id=np.zeros(6, np.int32))
+        args, root = folders("t2")
+        args[args.index("--data-dir") + 1] = str(fake)
+        with self.assertRaises(SystemExit) as cm:
+            rp.main(["--epochs", "1", *args])
+        print(f"\nfake folder (1 chunk, 6 clips, all from training signers): {cm.exception}")
+        self.assertIn("0 held-out clips", str(cm.exception))
+        self.assertFalse(root.exists(), "something was written before the refusal")
+        counts = rp.preflight(PILOT)
+        print(f"pilot folder preflight: {counts}")
+        self.assertGreater(counts["held_clips"], 0)
+
+    def test_3_stages_2_and_3_train_one_epoch_and_a_second_run_skips_them(self):
+        args, root = folders("t3")
+        argv = ["--stages", "2,3", "--epochs", "1", "--max-clips", "64", *args]
+        self.assertEqual(rp.main(argv), 0)
+        for variant in ("baseline", "mirror"):
+            folder = root / "train" / f"{variant}_seed0"
+            for name in ("best.pt", "last.pt", "resume.pt"):
+                self.assertTrue((folder / name).is_file(), f"{variant}/{name}")
+            self.assertEqual(rp.read_resume(folder)["epoch"], 1)
+        before = {v: (root / "train" / f"{v}_seed0" / "log.txt").read_text(encoding="utf-8") for v in ("baseline", "mirror")}
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(rp.main(argv), 0)
+        text = buffer.getvalue()
+        print("\nsecond invocation:\n" + text)
+        self.assertEqual(text.count("skipped:"), 2)
+        self.assertNotIn("running:", text)
+        for v in ("baseline", "mirror"):
+            self.assertEqual(before[v], (root / "train" / f"{v}_seed0" / "log.txt").read_text(encoding="utf-8"), "training ran again")
+        log = (root / "train" / "pipeline_log.txt").read_text(encoding="utf-8")
+        self.assertRegex(log, r"(?m)^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[stage 2\] ", "timestamp and stage in each line")
+
+    def test_4_a_killed_run_resumes(self):
+        args, root = folders("t4")
+        argv = ["--stages", "2", "--epochs", "12", "--max-clips", "64", *args]
+        train_log = root / "train" / "baseline_seed0" / "log.txt"
+        process = subprocess.Popen([sys.executable, "-I", "-B", str(SCRIPT), *argv], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.time() + 400
+            while time.time() < deadline and process.poll() is None:
+                if train_log.is_file() and "epoch 1/12" in train_log.read_text(encoding="utf-8"):
+                    break
+                time.sleep(0.1)
+        finally:
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)       # the driver I started, and its child
+            process.wait()
+        time.sleep(1)
+        state = rp.read_resume(root / "train" / "baseline_seed0")
+        print(f"\nkilled the driver and its child; resume.pt is at epoch {state['epoch']} of 12")
+        self.assertTrue(1 <= state["epoch"] < 12)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(rp.main(argv), 0)
+        text = buffer.getvalue()
+        print("\n".join(l for l in text.splitlines() if "resum" in l or "finished" in l))
+        self.assertIn("RESUME", text)
+        self.assertIn(f"resumed after epoch {state['epoch']}", train_log.read_text(encoding="utf-8"))
+        self.assertEqual(rp.read_resume(root / "train" / "baseline_seed0")["epoch"], 12)
+
+    def test_5_stage_1_stops_on_a_wrong_expected_value(self):
+        args, root = folders("t5")
+        pipeline = rp.Pipeline(rp.parse(["--stages", "1", *args])[0])
+        pipeline.stage = 1
+        with self.assertRaises(SystemExit) as cm:
+            pipeline.stage_reproduce(expected=(5, 6, 6), n_clips=5)          # 6 right of 5 is impossible: a deliberately wrong value
+        print(f"\nwrong expected value: {cm.exception}")
+        self.assertIn("not trusted", str(cm.exception))
+        path = pipeline.results_path("reproduce_released_float64.txt")
+        clips, tables = rp.parse_results(path.read_text(encoding="utf-8"))
+        got = (clips, tables[0]["default1"], tables[0]["default5"])
+        print(f"measured on {clips} clips (float64, cpu): top-1 {got[1]}, top-5 {got[2]}")
+        modified = path.stat().st_mtime_ns
+        pipeline.stage_reproduce(expected=got, n_clips=5)                    # the matching value passes, and the file is not re-evaluated
+        self.assertEqual(modified, path.stat().st_mtime_ns)
+        self.assertIn("MISMATCH", (root / "train" / "pipeline_log.txt").read_text(encoding="utf-8"))
+        n, c1, c5 = rp.expected_baseline()
+        print(f"expected values read from the baseline file: {n} clips, top-1 {c1}, top-5 {c5}")
+        self.assertEqual((n, c1, c5), (1500, 905, 1231))
+
+    def test_6_export_candidate_refusals(self):
+        folder = BASE / "t6"
+        folder.mkdir(exist_ok=True)
+        existing = folder / "x.onnx"
+        existing.write_bytes(b"x")
+        released = str(rp.RELEASED)
+        cases = {"output exists": ["--ckpt", released, "--out", str(existing)],
+                 "v1 file": ["--ckpt", released, "--out", str(folder / "stgcn_v1.onnx")],
+                 "parity exists": ["--ckpt", released, "--out", str(folder / "y.onnx"), "--parity-out", str(rp.DATA / "csv" / "train.csv")],
+                 "parity outside data": ["--ckpt", released, "--out", str(folder / "y.onnx"), "--parity-out", str(rp.ROOT / "demo" / "p.txt")]}
+        for name, argv in cases.items():
+            with self.assertRaises(SystemExit, msg=name) as cm:
+                xc.main(argv)
+            print(f"\n{name}: {cm.exception}")
+            self.assertTrue(str(cm.exception).startswith("STOP"), name)
+        bad = folder / "bad.pt"
+        torch.save({"epoch": 1, "model": {}}, bad)
+        with self.assertRaises(SystemExit) as cm:
+            xc.main(["--ckpt", str(bad), "--out", str(folder / "z.onnx")])
+        self.assertIn("unknown checkpoint format", str(cm.exception))
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["bad.pt", "x.onnx"], "a refusal wrote something")
+        if importlib.util.find_spec("onnx") is None or importlib.util.find_spec("onnxruntime") is None:
+            with self.assertRaises(SystemExit) as cm:
+                xc.main(["--ckpt", released, "--out", str(folder / "z.onnx"), "--parity-out", str(BASE / "z_parity.txt")])
+            print(f"\nthis Python has no onnx/onnxruntime: {cm.exception}")
+            self.assertIn("not installed", str(cm.exception))
+
+    @unittest.skipUnless(importlib.util.find_spec("onnx") and importlib.util.find_spec("onnxruntime"), "onnx and onnxruntime are not installed in this Python")
+    def test_7_export_candidate_end_to_end(self):
+        out, parity = BASE / "t7" / "cand.onnx", BASE / "t7_parity.txt"
+        out.parent.mkdir(exist_ok=True)
+        xc.main(["--ckpt", str(rp.RELEASED), "--out", str(out), "--parity-out", str(parity), "--parity-clips", "3"])
+        self.assertTrue(out.is_file() and parity.is_file() and "PASS" in parity.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
