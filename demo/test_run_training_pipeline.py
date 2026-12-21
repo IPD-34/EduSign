@@ -5,6 +5,7 @@ Scratch folders are made under data/pipeline_test_tmp (git-ignored) and removed 
 import contextlib
 import importlib.util
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -241,6 +242,83 @@ class Tests(unittest.TestCase):
         general = sorted(w for w in set(re.findall(r"[A-Za-z]+", summary)) if w.lower() in {g.lower() for g in vocab})
         print(f"words of the summary that are also somewhere in the 2731-gloss vocabulary (information; ordinary English words): {general}")
         self.assertEqual(hashlib.sha256(v1.read_bytes()).hexdigest() if v1.is_file() else None, v1_before, "stgcn_v1.onnx changed")
+
+    # ---- readers of eval_checkpoint.py output (the format bug found on the real 1,500-clip file)
+
+    @staticmethod
+    def printed_text(counts_a, counts_b, clips=1500):
+        """A results text made with eval_checkpoint's own table() and comparison() (imported); only the 'set:' line and the paired header are
+        literals copied from eval_checkpoint.main, and test 12 checks those against a real main() run."""
+        signer = np.repeat(np.arange(5), clips // 5)
+
+        def result(c):
+            return {mode: tuple(np.arange(clips) < n for n in pair) for mode, pair in (("default", c[:2]), ("mirror", c[2:]))}
+        a, b = result(counts_a), result(counts_b)
+        lines = ["CHECKPOINT EVALUATION (numbers only)", "", f"set: test signers, {clips} clips, 5 signers; dtype float64; device cpu; batches of 50"]
+        lines += eval_checkpoint.table("checkpoint A", a, signer, 5) + [""] + eval_checkpoint.table("checkpoint B", b, signer, 5)
+        lines += ["", "PAIRED DIFFERENCES, B minus A (same clips; interval = 95% bootstrap over clips, 2000 resamples, seed 42)"]
+        lines += eval_checkpoint.comparison("B default minus A default", a["default"], b["default"])
+        lines += ["", "per-clip logits: x_A.npy"]
+        return "\n".join(lines)
+
+    def test_9_parsers_read_the_text_the_real_print_functions_make(self):
+        text = self.printed_text((905, 1231, 958, 1287), (1000, 1300, 1010, 1310))
+        pooled = [l for l in text.splitlines() if l.startswith("pooled ") and "bootstrap" not in l]
+        print("\nthe pooled rows as printed by eval_checkpoint.table:\n" + "\n".join(pooled))
+        self.assertRegex(pooled[0], r"%\d+/\d+ ", "the point of the test: a cell touches the next one")
+        clips, tables = rp.parse_results(text)
+        self.assertEqual(clips, 1500)
+        self.assertEqual(tables, [{"clips": 1500, "default1": 905, "default5": 1231, "mirror1": 958, "mirror5": 1287},
+                                  {"clips": 1500, "default1": 1000, "default5": 1300, "mirror1": 1010, "mirror5": 1310}])
+        paired = rp.paired_section(text)
+        self.assertTrue(paired.startswith("PAIRED DIFFERENCES") and "B default minus A default" in paired and "per-clip" not in paired)
+        old = re.compile(r"^pooled\s+(\d+)\s+" + r"\s+".join([r"(\d+)/\d+ [\d.]+%"] * 4), re.M)
+        self.assertIsNone(old.search(text), "the old pattern fails on this text, so the test would have caught the bug")
+        with tempfile.TemporaryDirectory() as folder:
+            two = Path(folder) / "baseline.txt"
+            two.write_text("signer   clips   top-1   top-5\npooled    1500   905/1500 60.33%  1231/1500 82.07%\n", encoding="utf-8")
+            self.assertEqual(rp.expected_baseline(two), (1500, 905, 1231))
+            two.write_text("pooled    1500   905/1500 60.33%1231/1500 82.07%\n", encoding="utf-8")
+            self.assertEqual(rp.expected_baseline(two), (1500, 905, 1231), "the baseline reader needs no space either")
+
+    def test_10_the_real_reproduce_result_file(self):
+        path = rp.DATA / "eval_checkpoint" / "reproduce_released_float64.txt"
+        if not path.is_file():
+            self.skipTest(f"{path} does not exist (stage 1 has not produced it)")
+        clips, tables = rp.parse_results(path.read_text(encoding="utf-8"))
+        print(f"\nreal file: {clips} clips, {tables}")
+        self.assertEqual(clips, 1500)
+        self.assertEqual((tables[0]["default1"], tables[0]["default5"], tables[0]["mirror1"], tables[0]["mirror5"]), (905, 1231, 958, 1287))
+
+    def test_11_stage_1_reuses_an_existing_result_file(self):
+        args, root = folders("t11")
+        pipeline = rp.Pipeline(rp.parse(["--stages", "1", *args])[0])
+        pipeline.stage = 1
+        (root / "eval").mkdir(parents=True)
+        (root / "eval" / "reproduce_released_float64.txt").write_text(self.printed_text((905, 1231, 958, 1287), (905, 1231, 958, 1287)), encoding="utf-8")
+        pipeline.run_command = lambda command: self.fail("the evaluation was started although the result file exists")
+        pipeline.stage_reproduce()
+        log = (root / "train" / "pipeline_log.txt").read_text(encoding="utf-8")
+        print("\n" + log)
+        self.assertIn("reproduce: result file exists, checking it", log)
+        self.assertIn("reproduce check PASSED", log)
+        short = rp.Pipeline(rp.parse(["--stages", "1", *folders("t11b")[0]])[0])
+        (short.eval_dir).mkdir(parents=True)
+        (short.eval_dir / "reproduce_released_float64.txt").write_text(self.printed_text((3, 3, 3, 3), (3, 3, 3, 3), clips=5 * 3), encoding="utf-8")
+        with self.assertRaises(SystemExit) as cm:
+            short.stage_reproduce()
+        self.assertIn("not a full evaluation", str(cm.exception))
+
+    def test_12_paired_section_of_a_real_two_checkpoint_run(self):
+        out = BASE / "t12" / "r.txt"
+        eval_checkpoint.main(["--ckpt", str(rp.RELEASED), "--ckpt-b", str(rp.RELEASED), "--dtype", "float32", "--max-clips", "3", "--out", str(out)])
+        text = out.read_text(encoding="utf-8")
+        clips, tables = rp.parse_results(text)
+        paired = rp.paired_section(text)
+        print(f"\nreal main(): {clips} clips, {len(tables)} tables; paired section:\n{paired}")
+        self.assertEqual((clips, len(tables)), (3, 2))
+        for heading in ("B default minus A default", "B mirror V2 minus A mirror V2", "B default minus A mirror V2"):
+            self.assertIn(heading, paired)
 
 
 if __name__ == "__main__":

@@ -49,8 +49,11 @@ VARIANTS = {2: "baseline", 3: "mirror"}
 MIN_FREE_GB = 5                                           # my choice: checkpoints are small, this only guards against a nearly full disk
 TEST_CLIPS = 1500
 
-TWO_CELLS = re.compile(r"^pooled\s+(\d+)\s+(\d+)/\d+ [\d.]+%\s+(\d+)/\d+ [\d.]+%", re.M)
-FOUR_CELLS = re.compile(r"^pooled\s+(\d+)\s+" + r"\s+".join([r"(\d+)/\d+ [\d.]+%"] * 4), re.M)
+# eval_checkpoint.table() right-aligns every cell "<count>/<clips> <percent>%" in 16 characters, so a 16-character cell such as "1231/1500 82.07%"
+# leaves NO space before the next cell: the fields are separated by "%" and optional white space, never by a required space.
+CELL = r"(\d+)/\d+ [\d.]+%"
+TWO_CELLS = re.compile(r"^pooled\s+(\d+)\s+" + CELL + r"\s*" + CELL, re.M)
+FOUR_CELLS = re.compile(r"^pooled\s+(\d+)\s+" + r"\s*".join([CELL] * 4), re.M)
 
 
 # ---- results text
@@ -70,6 +73,13 @@ def parse_results(text):
     if not set_line or not tables:
         sys.exit("STOP: a results file of eval_checkpoint.py could not be read")
     return int(set_line.group(1)), tables
+
+
+def paired_section(text):
+    """The paired B-minus-A block as printed by eval_checkpoint.main (from its 'PAIRED DIFFERENCES' line to the line before 'per-clip logits')."""
+    if "PAIRED DIFFERENCES" not in text or "per-clip logits" not in text:
+        sys.exit("STOP: the results file of eval_checkpoint.py has no paired section (was it run without --ckpt-b?)")
+    return text[text.index("PAIRED DIFFERENCES"):text.index("per-clip logits")].rstrip()
 
 
 def read_resume(folder):
@@ -231,12 +241,16 @@ class Pipeline:
     def stage_reproduce(self, expected=None, n_clips=None):
         expected = expected or expected_baseline()
         path = self.results_path("reproduce_released_float64.txt")
-        if not path.is_file():
+        if path.is_file():
+            self.log("reproduce: result file exists, checking it")                      # the evaluation is not repeated
+        else:
             if not RELEASED.is_file():
                 sys.exit("STOP: the released weights are missing")
             self.eval_dir.mkdir(parents=True, exist_ok=True)
             self.run_command(self.reproduce_command(path, n_clips))
         clips, tables = parse_results(path.read_text(encoding="utf-8"))
+        if clips != expected[0]:
+            sys.exit(f"STOP: {path.name} holds {clips} clips but {expected[0]} are expected; it is not a full evaluation (move it away to run again)")
         got = (clips, tables[0]["default1"], tables[0]["default5"])
         self.log(f"reproduce check: got {got[1]}/{got[0]} top-1 and {got[2]}/{got[0]} top-5; expected {expected[1]}/{expected[0]} and "
                  f"{expected[2]}/{expected[0]} (pooled line of {BASELINE_FILE.name})")
@@ -325,8 +339,7 @@ class Pipeline:
                              f"({100 * row['default5'] / clips:.2f}%); with test-time mirror V2 top-1 {row['mirror1']}/{clips} "
                              f"({100 * row['mirror1'] / clips:.2f}%), top-5 {row['mirror5']}/{clips} ({100 * row['mirror5'] / clips:.2f}%)")
             text = pair.read_text(encoding="utf-8")
-            start, end = text.index("PAIRED DIFFERENCES"), text.index("per-clip logits")
-            lines += ["", text[start:end].rstrip()]
+            lines += ["", paired_section(text)]
         else:
             missing.append("evaluation")
             lines.append("not evaluated")
