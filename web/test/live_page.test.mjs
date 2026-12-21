@@ -51,7 +51,7 @@ test("the extra files are served, nothing else beside them", async () => {
 });
 
 test("live.js and live.html: relative requests only, nothing stored, saved or logged", () => {
-  const code = ["live.js", "live_logic.js", "capture_worker.js", "live_main.js", "app.js"].map((f) => read(`../js/${f}`)).join("\n");
+  const code = ["live.js", "live_logic.js", "capture_worker.js", "live_main.js", "app.js", "tabs.js"].map((f) => read(`../js/${f}`)).join("\n");
   const page = read("../live.html") + read("../app.html");
   assert.doesNotMatch(code + page, /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}/i);
   assert.doesNotMatch(code, /console\.|localStorage|sessionStorage|indexedDB|XMLHttpRequest|WebSocket|sendBeacon|MediaRecorder|toDataURL|toBlob|createObjectURL|\.download\b|showSaveFilePicker|caches\./);
@@ -83,8 +83,12 @@ test("live.js: mountSignToText returns destroy(); every listener, timer, track, 
   assert.doesNotMatch(code, /getElementById|document\.querySelector/, "the page only touches its own container");
 });
 
-test("app.js: the sign-to-text page is mounted when its tab is selected and destroyed when another is", () => {
-  const code = read("../js/app.js");
+test("tabs.js (wired by app.js): the sign-to-text page is mounted when its tab is selected and destroyed when another is", () => {
+  const wiring = read("../js/app.js");
+  assert.match(wiring, /createTabs\(\{/);
+  assert.match(wiring, /loadTextModule: \(\) => import\("\.\/text2sign\.js"\)/);
+  assert.match(wiring, /apiBase: "\/api"/);
+  const code = read("../js/tabs.js");
   assert.match(code, /mounted = mountSignToText\(panel\)/);
   assert.match(code, /closing = mounted\.destroy\(\);\s*mounted = null;/);
   assert.match(code, /await closing;/, "a new mount waits until the old page has released the camera");
