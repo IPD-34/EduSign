@@ -1,4 +1,4 @@
-"""Thin runner of demo/train_stgcn.py for a Kaggle notebook cell. It does not change the training: it imports train_stgcn and calls its run().
+"""Thin runner of demo/train_stgcn.py for a Kaggle or Google Colab notebook cell. It does not change the training: it imports train_stgcn and calls its run().
 
     python demo/kaggle_run.py --variant baseline --seed 1 --session-hours H            # H: the session limit shown on the Kaggle page
     python demo/kaggle_run.py --variant baseline --seed 1 --bench-epochs 1              # one epoch, prints seconds per epoch, stops
@@ -15,7 +15,12 @@ Two replacements are made in memory, nothing in train_stgcn.py is edited:
   2. For the mirror variant, `from mirror_tta import mirror` would import cv2, mediapipe, matplotlib, scipy and more. Only the function `mirror` and the
      constant POSE_PAIRS of demo/mirror_tta.py are taken from its source text (ast). If mirror() uses anything besides numpy and POSE_PAIRS: STOP.
 
-Time limit: nothing is assumed. --session-hours is required (read it from the Kaggle page), minus --safety-minutes (default 10) and --used-minutes (time the
+Colab (--platform colab --drive-dir <the private Drive folder>): the bundle zip is copied from Drive to the Colab local disk and unzipped by a notebook cell (COLAB_RUN.md),
+training runs on the local disk, and after EVERY epoch best.pt, last.pt, resume.pt and log.txt are copied to <drive-dir>/weights/train/<variant>_seed<seed>/ (a disconnect loses at
+most one epoch). Resume is automatic when that Drive folder holds a resume.pt of the same variant, seed, epochs, batch size and float32; other settings: STOP. Nothing is
+assumed about Colab's limits: --session-hours is optional there (check the Colab page); the Kaggle run still requires it.
+
+Time limit (Kaggle): nothing is assumed. --session-hours is required (read it from the Kaggle page), minus --safety-minutes (default 10) and --used-minutes (time the
 session already used before this cell). After each epoch, if the time left is less than 1.25 x the longest epoch seen, the run stops; resume.pt of that
 epoch is already written (train_stgcn saves it before it logs the epoch). Aggregate numbers only are printed. Exit code 0 both when finished and when
 stopped for time: read the last line.
@@ -24,6 +29,8 @@ import argparse
 import ast
 import builtins
 import functools
+import math
+import os
 import re
 import shutil
 import sys
@@ -43,6 +50,8 @@ DTYPE = "float32"                 # the pipeline trains in float32
 SAFETY_MINUTES = 10
 EPOCH_MARGIN = 1.25
 KEEP = ("best.pt", "last.pt", "resume.pt", "log.txt")
+COLAB_WORK = "/content/work"
+SETTINGS = (("variant", "variant"), ("seed", "seed"), ("epochs", "epochs"), ("batch_size", "batch size"), ("dtype", "dtype"))
 EPOCH_LINE = re.compile(r"^epoch (\d+)/(\d+) .* ([0-9.]+) s \(best epoch")
 
 
@@ -165,21 +174,64 @@ def real_train(argv, log, rows_file, variant):
     return t.run(t.parse(argv), log=log)
 
 
+# ---- Colab: Drive folder
+
+def drive_folder(drive_dir, variant, seed):
+    return Path(drive_dir) / "weights" / "train" / f"{variant}_seed{seed}"
+
+
+def make_sync(local, drive):
+    """Copy the checkpoint files of the finished epoch to Drive (temporary name, then replace). `text`: the epoch line the trainer has not written to log.txt yet."""
+    local, drive = Path(local), Path(drive)
+    seen = {}
+
+    def put(path, data=None):
+        temporary = path.with_name(path.name + ".tmp")
+        if data is None:
+            shutil.copyfile(local / path.name, temporary)
+        else:
+            temporary.write_text(data, encoding="utf-8", newline="\n")
+        os.replace(temporary, path)
+
+    def sync(text=None):
+        drive.mkdir(parents=True, exist_ok=True)
+        for name in ("best.pt", "last.pt", "resume.pt"):                     # resume.pt last: it says which epoch the folder holds
+            source = local / name
+            if source.is_file() and (name != "best.pt" or seen.get(name) != source.stat().st_mtime_ns):
+                put(drive / name)
+                seen[name] = source.stat().st_mtime_ns
+        log = (local / "log.txt").read_text(encoding="utf-8") if (local / "log.txt").is_file() else ""
+        put(drive / "log.txt", log + (text + "\n" if text else ""))
+    return sync
+
+
+def check_same_settings(state, variant, seed, epochs, batch_size):
+    """STOP when a resume.pt was made with other settings than this command (variant, seed, epochs, batch size, float32)."""
+    cfg = state["config"]
+    wanted = {"variant": variant, "seed": seed, "epochs": epochs, "batch_size": batch_size, "dtype": DTYPE}
+    different = [label for key, label in SETTINGS if cfg.get(key) != wanted[key]]
+    if different:
+        sys.exit(f"STOP: the resume.pt in the Drive folder was made with another {', '.join(different)} than this command; "
+                 f"use the same settings, or another Drive folder, and never overwrite it")
+
+
 # ---- time
 
 class Deadline:
     def __init__(self, start, session_hours, safety_minutes, used_minutes, clock=time.time):
         self.clock = clock
-        self.end = start + session_hours * 3600 - (safety_minutes + used_minutes) * 60
+        self.end = math.inf if session_hours is None else start + session_hours * 3600 - (safety_minutes + used_minutes) * 60
         self.longest = 0.0
 
-    def log_hook(self, screen):
+    def log_hook(self, screen, sync=None):
         def log(text):
             screen(text)
             m = EPOCH_LINE.match(text)
             if m:
                 self.longest = max(self.longest, float(m.group(3)))
                 epoch, total = int(m.group(1)), int(m.group(2))
+                if sync:
+                    sync(text)                                               # resume.pt of this epoch is already written: copy it before any stop
                 if epoch < total and self.clock() + EPOCH_MARGIN * self.longest > self.end:
                     raise StopForTime(text, epoch, total)
         return log
@@ -195,15 +247,22 @@ def parse(argv=None):
     p.add_argument("--batch-size", type=int, default=BATCH_SIZE)
     p.add_argument("--device", default="cuda")
     p.add_argument("--bench-epochs", type=int, help="train this many epochs into a separate folder, print seconds per epoch, stop")
-    p.add_argument("--session-hours", type=float, help="the session limit in hours, read from the Kaggle page (required except with --bench-epochs)")
+    p.add_argument("--platform", choices=["kaggle", "colab"], default="kaggle")
+    p.add_argument("--drive-dir", type=Path, help="colab: the private Drive folder; checkpoints go to <drive-dir>/weights/train/<variant>_seed<seed>/ after every epoch")
+    p.add_argument("--session-hours", type=float, help="the session limit in hours, read from the Kaggle page (required on Kaggle except with --bench-epochs; optional on Colab)")
     p.add_argument("--safety-minutes", type=float, default=SAFETY_MINUTES)
     p.add_argument("--used-minutes", type=float, default=0.0, help="minutes of this session used before this cell")
     p.add_argument("--resume", action="store_true", help="continue an earlier session's resume.pt (found under --input-root, or already in the output folder)")
     p.add_argument("--bundle", type=Path)
     p.add_argument("--input-root", default=INPUT_ROOT)
-    p.add_argument("--work-root", default=WORK_ROOT)
+    p.add_argument("--work-root", default=None, help=f"default {WORK_ROOT} on Kaggle, {COLAB_WORK} on Colab")
     a = p.parse_args(argv)
-    if a.bench_epochs is None and a.session_hours is None:
+    a.work_root = a.work_root or (COLAB_WORK if a.platform == "colab" else WORK_ROOT)
+    if a.platform == "colab" and a.bench_epochs is None and a.drive_dir is None:
+        p.error("--platform colab needs --drive-dir (the private Drive folder, mounted)")
+    if a.platform == "kaggle" and a.drive_dir is not None:
+        p.error("--drive-dir is for --platform colab")
+    if a.platform == "kaggle" and a.bench_epochs is None and a.session_hours is None:
         p.error("--session-hours is required: read the session limit on the Kaggle page (nothing is assumed)")
     if a.bench_epochs is not None and (a.bench_epochs < 1 or a.resume):
         p.error("--bench-epochs needs a number >= 1 and cannot be combined with --resume")
@@ -234,31 +293,56 @@ def main(argv=None, train=None, clock=time.time):
         return 0
 
     out = out_dir(a.work_root, a.variant, a.seed)
-    existing = (out / "resume.pt").is_file()
-    previous = None if existing else find_previous(a.input_root, a.variant, a.seed)
-    if a.resume:
-        if previous is not None:
-            copy_previous(previous, out)
-        elif not existing:
-            sys.exit("STOP: --resume given but no resume.pt in the output folder or under the input root (add the earlier session's output as an input)")
-    elif existing or previous is not None:
-        sys.exit("STOP: a resume.pt of an earlier run exists; add --resume to continue it (a fresh start would overwrite it)")
-    resume = a.resume
+    sync, drive = None, None
+    if a.platform == "colab":
+        if not a.drive_dir.is_dir():
+            sys.exit(f"STOP: {a.drive_dir} is not a folder: mount Drive first (COLAB_RUN.md, cell 1)")
+        drive = drive_folder(a.drive_dir, a.variant, a.seed)
+        resume = (drive / "resume.pt").is_file()
+        if resume:                                                          # automatic, but only for the same settings
+            import torch
+            state = torch.load(drive / "resume.pt", map_location="cpu", weights_only=False)
+            check_same_settings(state, a.variant, a.seed, a.epochs, a.batch_size)
+            if state["epoch"] >= a.epochs and (drive / "best.pt").is_file():
+                print(f"ALREADY FINISHED {a.variant} seed {a.seed}: {drive} holds resume.pt at epoch {state['epoch']} of {a.epochs}; nothing to do.")
+                return 0
+            copy_previous(drive, out)                                       # Drive wins: a cell re-run in the same runtime restarts from what Drive holds
+            print(f"resuming from the Drive folder: resume.pt is at epoch {state['epoch']} of {a.epochs}")
+        elif (out / "resume.pt").is_file():
+            sys.exit(f"STOP: {out} already holds a resume.pt but the Drive folder does not; use a fresh runtime or remove it")
+        sync = make_sync(out, drive)
+    else:
+        existing = (out / "resume.pt").is_file()
+        previous = None if existing else find_previous(a.input_root, a.variant, a.seed)
+        if a.resume:
+            if previous is not None:
+                copy_previous(previous, out)
+            elif not existing:
+                sys.exit("STOP: --resume given but no resume.pt in the output folder or under the input root (add the earlier session's output as an input)")
+        elif existing or previous is not None:
+            sys.exit("STOP: a resume.pt of an earlier run exists; add --resume to continue it (a fresh start would overwrite it)")
+        resume = a.resume
 
     deadline = Deadline(started, a.session_hours, a.safety_minutes, a.used_minutes, clock)
     if deadline.end <= started:
         sys.exit("STOP: the session limit minus the safety margin leaves no time")
-    print(f"assumed session limit {a.session_hours} h (your --session-hours; read it on the Kaggle page), safety margin {a.safety_minutes} min, "
-          f"already used {a.used_minutes} min; stops after an epoch when less than {EPOCH_MARGIN} x the longest epoch is left")
+    if a.session_hours is None:
+        print("no session limit given: every epoch is copied to the Drive folder, a disconnect loses at most one epoch (limits: check the Colab page)")
+    else:
+        print(f"assumed session limit {a.session_hours} h (your --session-hours; read it on the {a.platform.capitalize()} page), safety margin {a.safety_minutes} min, "
+              f"already used {a.used_minutes} min; stops after an epoch when less than {EPOCH_MARGIN} x the longest epoch is left")
     try:
-        train(train_argv(a.variant, a.seed, a.epochs, a.batch_size, a.device, data_dir, out, resume), deadline.log_hook(print))
+        train(train_argv(a.variant, a.seed, a.epochs, a.batch_size, a.device, data_dir, out, resume), deadline.log_hook(print, sync))
     except StopForTime as stop:
         with open(out / "log.txt", "a", encoding="utf-8") as f:                 # the trainer's own log write was cut by the stop
             f.write(stop.text + "\n")
-        print(f"STOPPED FOR TIME after epoch {stop.epoch} of {stop.total}: resume.pt is saved in {out}. Next session: add the output of this notebook as an "
-              f"input and run the same command with --resume.")
+        where = drive if drive else out
+        print(f"STOPPED FOR TIME after epoch {stop.epoch} of {stop.total}: resume.pt is saved in {where}. Next session: " +
+              ("run the same command again (the resume is automatic)." if drive else "add the output of this notebook as an input and run the same command with --resume."))
         return 0
-    print(f"FINISHED {a.variant} seed {a.seed}: {out} holds {', '.join(n for n in KEEP if (out / n).is_file())}. Download it and copy the folder to weights\\train\\.")
+    where = drive if drive else out
+    print(f"FINISHED {a.variant} seed {a.seed}: {where} holds {', '.join(n for n in KEEP if (where / n).is_file())}. "
+          + ("Download it from Drive and copy the folder to weights\\train\\." if drive else "Download it and copy the folder to weights\\train\\."))
     return 0
 
 

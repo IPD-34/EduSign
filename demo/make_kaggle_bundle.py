@@ -1,4 +1,4 @@
-"""Build data\\kaggle_bundle\\: only what a private Kaggle dataset needs to train with demo/kaggle_run.py. Read-only on its inputs; refuses to overwrite.
+"""Build data\\kaggle_bundle\\: only what a private Kaggle dataset or a private Google Drive folder (Colab) needs to train with demo/kaggle_run.py. Read-only on its inputs; refuses to overwrite.
 
     python demo/make_kaggle_bundle.py [--out data\\kaggle_bundle] [--landmarks data\\train_landmarks]
 
@@ -8,6 +8,9 @@ Contents (and nothing else):
                           both integers, plus the vocab SHA256 and the number of glosses. No participant ID, no gloss name, no file name.
   code/                   the repository code train_stgcn.py needs (no data): demo/*.py named below, ST-GCN/pose_transforms.py, ST-GCN/architecture/*.py
   MANIFEST.txt            sha256, bytes and relative path of every other file in the bundle (names, sizes and hashes of the bundle's own files only)
+--zip (or --zip-only for a bundle folder that exists): also writes data\\kaggle_bundle.zip (stored, not compressed: the chunks are not compressible in a useful way) and
+data\\kaggle_bundle.zip.manifest.txt with the zip's own SHA256 and size and a copy of MANIFEST.txt. Upload both to the private Drive folder. The zip keeps the folder layout
+(rows.npz, landmarks/, code/, MANIFEST.txt at its top level). Never overwrites.
 Never included: videos, poses, train.csv, vocab.json, test or validation data, weights, any original.
 The output folder must be inside data\\ of the project; --landmarks and --csv too. vocab.json is read from its fixed place (extract_train_landmarks.VOCAB), checked
 against the required SHA256 and not copied. Only counts are printed.
@@ -18,6 +21,7 @@ import hashlib
 import json
 import shutil
 import sys
+import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -111,6 +115,36 @@ def verify(folder):
     return problems
 
 
+def make_zip(folder, root, say=print):
+    """data\\<folder>.zip and data\\<folder>.zip.manifest.txt from a bundle folder that matches its manifest. Returns (zip path, sha256, bytes)."""
+    folder = Path(folder)
+    archive = folder.with_name(folder.name + ".zip")
+    manifest = folder.with_name(folder.name + ".zip.manifest.txt")
+    partial = archive.with_name(archive.name + ".partial")
+    for path in (archive, manifest):
+        if not inside_data(path, root):
+            sys.exit(f"STOP: {path} must be inside {Path(root) / 'data'}")
+    if any(p.exists() for p in (archive, manifest, partial)):
+        sys.exit(f"STOP: {archive} or its manifest exists; this script never overwrites")
+    problems = verify(folder)
+    if problems:
+        sys.exit(f"STOP: the bundle folder does not match its manifest ({len(problems)} problems); not zipped")
+    try:
+        with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED) as z:
+            for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+                z.write(path, path.relative_to(folder).as_posix())
+        partial.replace(archive)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    digest, size = sha256_of(archive), archive.stat().st_size
+    inner = (folder / MANIFEST).read_text(encoding="utf-8")
+    manifest.write_text(f"KAGGLE BUNDLE ZIP MANIFEST (names, sizes and hashes of the bundle files only)\n{digest}  {size}  {archive.name}\n\n"
+                        f"inside the zip: {MANIFEST}\n{inner}", encoding="utf-8", newline="\n")
+    say(f"zip {archive}: {size} bytes ({size / 1e9:.2f} GB), SHA256 {digest}; manifest {manifest.name}")
+    return archive, digest, size
+
+
 def build(root, out, landmarks, csv_path, vocab_path, vocab_sha256, say=print):
     root, out, landmarks = Path(root), Path(out), Path(landmarks)
     for label, path in (("--out", out), ("--landmarks", landmarks), ("--csv", csv_path)):
@@ -149,13 +183,20 @@ def main(argv=None):
     p.add_argument("--landmarks", type=Path, default=ROOT / "data" / "train_landmarks")
     p.add_argument("--csv", type=Path, default=ROOT / "data" / "csv" / "train.csv")
     p.add_argument("--verify", type=Path, help="only check an existing bundle folder against its manifest")
+    p.add_argument("--zip", action="store_true", help="after building, also write <out>.zip and <out>.zip.manifest.txt (for one upload to Drive)")
+    p.add_argument("--zip-only", action="store_true", help="do not build: zip the existing --out folder (it must match its manifest)")
     a = p.parse_args(argv)
     if a.verify:
         problems = verify(a.verify)
         print("manifest OK: every file matches and nothing else is there" if not problems else "\n".join(problems))
         return 1 if problems else 0
+    if a.zip_only:
+        make_zip(a.out, ROOT)
+        return 0
     from extract_train_landmarks import VOCAB, VOCAB_SHA256
     build(ROOT, a.out, a.landmarks, a.csv, VOCAB, VOCAB_SHA256)
+    if a.zip:
+        make_zip(a.out, ROOT)
     return 0
 
 

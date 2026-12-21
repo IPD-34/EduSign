@@ -1,5 +1,5 @@
 """Tests of make_kaggle_bundle.py and kaggle_run.py. Synthetic only: fake ids like "123-TEST 1", fake glosses, random landmarks; no GPU, no network, no training
-(a fake `train` stands in for train_stgcn.run), nothing real is read. Run: python demo/test_kaggle_prep.py (from the project folder, the .venv_train python)."""
+(a fake `train` stands in for train_stgcn.run), nothing real is read. Colab and the zip option are covered too. Run: python demo/test_kaggle_prep.py (from the project folder, the .venv_train python)."""
 import contextlib
 import hashlib
 import io
@@ -242,10 +242,10 @@ def fake_bundle(base):
     return base
 
 
-def fake_resume(folder, epoch, variant="baseline", seed=1, batch=32, log_upto=None):
+def fake_resume(folder, epoch, variant="baseline", seed=1, batch=32, log_upto=None, epochs=100):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
-    cfg = {"variant": variant, "seed": seed, "dtype": "float32", "batch_size": batch, "train_clips": 10, "held_out_clips": 2}
+    cfg = {"variant": variant, "seed": seed, "epochs": epochs, "dtype": "float32", "batch_size": batch, "train_clips": 10, "held_out_clips": 2}
     history = [{"epoch": e, "train_loss": 1.0, "held_out_loss": 1.0, "held_out_top1": 0.1, "lr_next": 1e-3, "seconds": 3.0} for e in range(1, epoch + 1)]
     torch.save({"epoch": epoch, "config": cfg, "history": history, "best_epoch": 1, "best_acc": 0.1}, folder / "resume.pt")
     (folder / "best.pt").write_bytes(b"b")
@@ -254,7 +254,7 @@ def fake_resume(folder, epoch, variant="baseline", seed=1, batch=32, log_upto=No
     return history
 
 
-def fake_trainer(calls, epochs_done=None, seconds=2.0, clock=None):
+def fake_trainer(calls, epochs_done=None, seconds=2.0, clock=None, probe=None):
     """Stands in for train_stgcn.run: parses the argv with the real parser, writes the real layout, calls log like the trainer does."""
     def train(argv, log):
         args = t.parse(argv)
@@ -264,13 +264,15 @@ def fake_trainer(calls, epochs_done=None, seconds=2.0, clock=None):
             state = torch.load(Path(args.out) / "resume.pt", weights_only=False)
             start = state["epoch"]
         for e in range(start + 1, (epochs_done or args.epochs) + 1):
-            fake_resume(args.out, e, args.variant, args.seed, args.batch_size, log_upto=e - 1)     # the trainer saves resume.pt, then logs
+            fake_resume(args.out, e, args.variant, args.seed, args.batch_size, log_upto=e - 1, epochs=args.epochs)     # the trainer saves resume.pt, then logs
             if clock:
                 clock[0] += seconds
             text = f"epoch {e}/{args.epochs} train loss 1.0000 held-out loss 1.0000 held-out top-1 0.1000 lr next 1.00e-03 {seconds} s (best epoch 1, 0.1000)"
             log(text)                                                                # may raise StopForTime: the screen call comes before the file write
             with open(Path(args.out) / "log.txt", "a", encoding="utf-8") as f:
                 f.write(text + "\n")
+            if probe:                                                                # what Drive holds right after this epoch
+                probe.append(torch.load(probe[0] / "resume.pt", weights_only=False)["epoch"] if (probe[0] / "resume.pt").is_file() else None)
         return {"history": [{"seconds": seconds}] * (epochs_done or args.epochs)}
     return train
 
@@ -384,6 +386,148 @@ class RunnerTests(Temp):
         fake_resume(root / "out2" / "weights" / "train" / "mirror_seed1", 90, "mirror")
         self.assertEqual(kr.find_previous(root, "baseline", 1), root / "out2" / "weights" / "train" / "baseline_seed1")
         self.assertIsNone(kr.find_previous(root, "baseline", 2))
+
+
+class ColabTests(Temp):
+    def setUp(self):
+        super().setUp()
+        self.bundle = fake_bundle(self.tmp / "content" / "bundle")
+        self.drive = self.tmp / "drive" / "MyDrive" / "private"
+        self.drive.mkdir(parents=True)
+        self.common = ["--platform", "colab", "--bundle", str(self.bundle), "--work-root", str(self.tmp / "content" / "work"), "--drive-dir", str(self.drive)]
+        self.folder = lambda variant="baseline", seed=1: self.drive / "weights" / "train" / f"{variant}_seed{seed}"
+
+    def test_command_lines_for_both_variants_on_colab(self):
+        for variant in ("baseline", "mirror"):
+            calls = []
+            code, text = run_main(["--variant", variant, "--seed", "1"] + self.common, train=fake_trainer(calls, 2), clock=lambda: 0.0)
+            self.assertEqual(code, 0)
+            args = calls[0][1]
+            self.assertEqual(calls[0][0], kr.train_argv(variant, 1, 100, 32, "cuda", self.bundle / "landmarks", self.tmp / "content" / "work" / "weights" / "train" / f"{variant}_seed1"))
+            self.assertEqual((args.variant, args.seed, args.epochs, args.batch_size, args.dtype, args.device, args.resume), (variant, 1, 100, 32, "float32", "cuda", False))
+            self.assertIn("no session limit given", text)
+            self.assertEqual(args.data_dir, self.bundle / "landmarks", "training reads the copy on the local disk")
+            self.assertNotIn(str(self.drive), " ".join(calls[0][0]), "training writes locally; Drive gets the copies")
+
+    def test_every_epoch_is_on_drive_before_the_next_one_starts(self):
+        probe = [self.folder()]
+        code, text = run_main(["--variant", "baseline"] + self.common, train=fake_trainer([], 5, probe=probe), clock=lambda: 0.0)
+        self.assertEqual(probe[1:], [1, 2, 3, 4, 5])
+        self.assertEqual(sorted(p.name for p in self.folder().iterdir()), ["best.pt", "last.pt", "log.txt", "resume.pt"], "no temporary file is left")
+        lines = [l for l in (self.folder() / "log.txt").read_text(encoding="utf-8").splitlines() if l.startswith("epoch ")]
+        self.assertEqual(len(lines), 5, "the epoch line of the trainer is in the Drive log too")
+        self.assertIn(f"FINISHED baseline seed 1: {self.folder()}", text)
+
+    def test_resume_is_automatic_for_the_same_settings_and_the_layout_is_finished(self):
+        fake_resume(self.folder(), 30)
+        calls = []
+        code, text = run_main(["--variant", "baseline"] + self.common, train=fake_trainer(calls), clock=lambda: 0.0)
+        self.assertTrue(calls[0][1].resume)
+        self.assertIn("resuming from the Drive folder: resume.pt is at epoch 30 of 100", text)
+        state = torch.load(self.folder() / "resume.pt", weights_only=False)
+        self.assertEqual((state["epoch"], len(state["history"])), (100, 100))
+        args, _ = rtp.parse(["--seed", "1", "--out-dir", str(self.drive / "weights" / "train"), "--eval-dir", str(ROOT / "data" / "x")])
+        self.assertEqual(rtp.Pipeline(args).status(2)[0], "skip", "copying the Drive folder to weights\\train\\ is enough")
+        code, text = run_main(["--variant", "baseline"] + self.common, train=fake_trainer(calls := []), clock=lambda: 0.0)
+        self.assertIn("ALREADY FINISHED", text)
+        self.assertEqual(calls, [], "a finished run is not trained again")
+
+    def test_a_cell_rerun_in_the_same_runtime_restarts_from_drive(self):
+        fake_resume(self.folder(), 30)
+        local = self.tmp / "content" / "work" / "weights" / "train" / "baseline_seed1"
+        fake_resume(local, 31, log_upto=31)                                              # the runtime is one epoch ahead of Drive
+        calls = []
+        code, text = run_main(["--variant", "baseline"] + self.common, train=fake_trainer(calls), clock=lambda: 0.0)
+        self.assertTrue(calls[0][1].resume)
+        self.assertIn("resume.pt is at epoch 30 of 100", text)
+        lines = [l for l in (self.folder() / "log.txt").read_text(encoding="utf-8").splitlines() if l.startswith("epoch ")]
+        self.assertEqual(len(lines), 100, "no epoch line twice: the local log was replaced by Drive's")
+        fake_resume(local, 5)                                                            # a local run that Drive never got: not silently mixed
+        for p in self.folder().iterdir():
+            p.unlink()
+        with self.assertRaises(SystemExit) as e:
+            run_main(["--variant", "baseline"] + self.common, train=fake_trainer([]), clock=lambda: 0.0)
+        self.assertIn("Drive folder does not", str(e.exception))
+
+    def test_resume_refuses_other_settings_and_leaves_drive_untouched(self):
+        fake_resume(self.folder(), 30)
+        before = {p.name: p.read_bytes() for p in self.folder().iterdir()}
+        for extra, word in ((["--epochs", "120"], "epochs"), (["--batch-size", "16"], "batch size")):
+            with self.assertRaises(SystemExit) as e:
+                run_main(["--variant", "baseline"] + extra + self.common, train=fake_trainer(calls := []), clock=lambda: 0.0)
+            self.assertIn(word, str(e.exception))
+            self.assertEqual(calls, [])
+        fake_resume(self.folder("mirror"), 30, variant="baseline")                      # a baseline run sitting in the mirror folder
+        with self.assertRaises(SystemExit) as e:
+            run_main(["--variant", "mirror"] + self.common, train=fake_trainer([]), clock=lambda: 0.0)
+        self.assertIn("variant", str(e.exception))
+        fake_resume(self.folder("baseline", 2), 30, seed=1)                             # a seed 1 run sitting in the seed 2 folder
+        with self.assertRaises(SystemExit) as e:
+            run_main(["--variant", "baseline", "--seed", "2"] + self.common, train=fake_trainer([]), clock=lambda: 0.0)
+        self.assertIn("seed", str(e.exception))
+        self.assertEqual({p.name: p.read_bytes() for p in self.folder().iterdir()}, before)
+
+    def test_colab_needs_a_mounted_drive_folder_and_bench_does_not_touch_drive(self):
+        with self.assertRaises(SystemExit):
+            run_main(["--variant", "baseline", "--platform", "colab", "--bundle", str(self.bundle), "--work-root", str(self.tmp / "w")], train=fake_trainer([]))
+        with self.assertRaises(SystemExit) as e:
+            run_main(["--variant", "baseline", "--platform", "colab", "--bundle", str(self.bundle), "--work-root", str(self.tmp / "w"),
+                      "--drive-dir", str(self.tmp / "not-mounted")], train=fake_trainer([]), clock=lambda: 0.0)
+        self.assertIn("mount Drive", str(e.exception))
+        code, text = run_main(["--variant", "mirror", "--bench-epochs", "1", "--platform", "colab", "--bundle", str(self.bundle),
+                               "--work-root", str(self.tmp / "w")], train=fake_trainer([], seconds=7.0))
+        self.assertIn("BENCH mirror seed 1: 1 epoch(s), 7.0 s per epoch", text)
+        self.assertEqual(list(self.drive.iterdir()), [])
+        with self.assertRaises(SystemExit):                                              # --drive-dir is not for kaggle
+            run_main(["--variant", "baseline", "--session-hours", "5", "--drive-dir", str(self.drive), "--bundle", str(self.bundle)], train=fake_trainer([]))
+
+    def test_an_optional_session_limit_still_stops_and_syncs_on_colab(self):
+        clock = [0.0]
+        code, text = run_main(["--variant", "baseline", "--session-hours", "1"] + self.common, train=fake_trainer([], seconds=600.0, clock=clock), clock=lambda: clock[0])
+        self.assertIn("STOPPED FOR TIME after epoch 4 of 100", text)
+        self.assertIn("the resume is automatic", text)
+        self.assertEqual(torch.load(self.folder() / "resume.pt", weights_only=False)["epoch"], 4)
+        self.assertEqual(len([l for l in (self.folder() / "log.txt").read_text(encoding="utf-8").splitlines() if l.startswith("epoch ")]), 4)
+
+
+class ZipTests(Temp):
+    def test_zip_manifest_hash_matches_and_the_zip_holds_exactly_the_bundle(self):
+        import zipfile
+        w = fake_world(self.tmp / "p")
+        out, _ = build_bundle(w)
+        said = []
+        archive, digest, size = mb.make_zip(out, w["base"], said.append)
+        self.assertEqual(archive, out.with_name("kaggle_bundle.zip"))
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), digest)
+        self.assertEqual(archive.stat().st_size, size)
+        manifest = (out.with_name("kaggle_bundle.zip.manifest.txt")).read_text(encoding="utf-8").splitlines()
+        self.assertEqual(manifest[1], f"{digest}  {size}  kaggle_bundle.zip")
+        self.assertIn((out / "MANIFEST.txt").read_text(encoding="utf-8").splitlines()[1], manifest, "the inner manifest lines are copied")
+        self.assertNotIn("TEST", "\n".join(manifest) + "\n".join(said))
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(sorted(z.namelist()), sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()))
+            unpacked = self.tmp / "unpacked"
+            z.extractall(unpacked)
+        self.assertEqual(mb.verify(unpacked), [], "the unzipped copy matches the manifest inside it")
+        self.assertTrue((unpacked / "rows.npz").is_file() and (unpacked / "code" / "demo" / "kaggle_run.py").is_file(), "layout at the top level")
+        self.assertFalse(list(out.parent.glob("*.partial")))
+
+    def test_zip_refuses_to_overwrite_a_bad_bundle_or_a_path_outside_data(self):
+        w = fake_world(self.tmp / "p")
+        out, _ = build_bundle(w)
+        mb.make_zip(out, w["base"], lambda *_: None)
+        with self.assertRaises(SystemExit) as e:
+            mb.make_zip(out, w["base"], lambda *_: None)
+        self.assertIn("never overwrites", str(e.exception))
+        (out.with_name("kaggle_bundle.zip")).unlink()
+        (out.with_name("kaggle_bundle.zip.manifest.txt")).unlink()
+        (out / "landmarks" / "chunk_0000.npz").write_bytes(b"x")
+        with self.assertRaises(SystemExit) as e:
+            mb.make_zip(out, w["base"], lambda *_: None)
+        self.assertIn("does not match its manifest", str(e.exception))
+        self.assertFalse(out.with_name("kaggle_bundle.zip").exists())
+        with self.assertRaises(SystemExit):
+            mb.make_zip(self.tmp / "elsewhere", w["base"], lambda *_: None)
 
 
 if __name__ == "__main__":

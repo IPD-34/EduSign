@@ -1,5 +1,7 @@
 # Training seed 1 (baseline and mirror) on Kaggle
 
+The cloud platform is now Google Colab: use demo\COLAB_RUN.md. The Kaggle path below still works (`kaggle_run.py` defaults to `--platform kaggle`) but is not the one to follow.
+
 Everything here is untested on Kaggle itself: the scripts were tested with fake data on this laptop only (demo\test_kaggle_prep.py). Do the benchmark of step 4 first.
 
 ## Rules (licence)
