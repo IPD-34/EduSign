@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
 import torch
 
+import eval_checkpoint
 import export_onnx_candidate as xc
 import run_training_pipeline as rp
 
@@ -47,7 +48,7 @@ class Tests(unittest.TestCase):
         args, root = folders("t1")
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
-            self.assertEqual(rp.main(["--dry-run", "--epochs", "1", "--max-clips", "64", *args]), 0)
+            self.assertEqual(rp.main(["--dry-run", "--epochs", "1", *args]), 0)
         text = buffer.getvalue()
         print("\n" + text)
         for stage in rp.STAGE_NAMES.values():
@@ -55,6 +56,9 @@ class Tests(unittest.TestCase):
         self.assertIn("dry run: nothing was written", text)
         self.assertFalse(root.exists(), "the dry run created output folders")
         self.assertIn("held-out clips", text)
+        with self.assertRaises(SystemExit) as cm:                                  # stage 1 is defined on the 1,500 clips only
+            rp.main(["--dry-run", "--max-clips", "30", *args])
+        self.assertIn("do not combine it with --max-clips", str(cm.exception))
 
     def test_2_preflight_refuses_a_folder_with_no_held_out_clips(self):
         import csv
@@ -178,6 +182,65 @@ class Tests(unittest.TestCase):
         out.parent.mkdir(exist_ok=True)
         xc.main(["--ckpt", str(rp.RELEASED), "--out", str(out), "--parity-out", str(parity), "--parity-clips", "3"])
         self.assertTrue(out.is_file() and parity.is_file() and "PASS" in parity.read_text(encoding="utf-8"))
+
+    def test_8_stages_2_to_6_end_to_end_and_the_summary_holds_only_numbers(self):
+        import csv
+        import hashlib
+        import json
+        import re
+        v1 = rp.WEIGHTS_DIR / "stgcn_v1.onnx"
+        v1_before = hashlib.sha256(v1.read_bytes()).hexdigest() if v1.is_file() else None
+        args, root = folders("t8")
+        argv = ["--stages", "2,3,4,5,6", "--epochs", "1", "--max-clips", "30", *args]
+        self.assertEqual(rp.main(argv), 0)
+        for name in ("baseline_vs_mirror.txt", "released_float32.txt", "pipeline_summary.txt", "stgcn_v2_baseline_parity.txt", "stgcn_v2_mirror_parity.txt"):
+            self.assertTrue((root / "eval" / name).is_file(), name)
+        for name in ("stgcn_v2_baseline.onnx", "stgcn_v2_mirror.onnx"):
+            self.assertTrue((root / "onnx" / name).is_file(), name)
+        for variant in ("baseline", "mirror"):
+            parity = (root / "eval" / f"stgcn_v2_{variant}_parity.txt").read_text(encoding="utf-8")
+            self.assertIn("PASS", parity)
+            print("\n" + "\n".join(l for l in parity.splitlines() if l.startswith(("clips", "max abs", "PASS", "onnx:"))))
+        summary = (root / "eval" / "pipeline_summary.txt").read_text(encoding="utf-8")
+        print("\n" + summary)
+        self.assertIn("complete: no (reproduce check missing)", summary, "stage 1 was not part of this run, so the summary says so")
+        # a second run skips stages 2-5 and runs nothing but the (incomplete) summary again
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(rp.main(argv), 0)
+        again = buffer.getvalue()
+        self.assertEqual(again.count("skipped:"), 4)
+        self.assertNotIn("running:", again)
+        # FIXTURE, not a measurement: a copy of the 30-clip results file stands in for the stage-1 file, only to reach a complete summary
+        shutil.copy(root / "eval" / "released_float32.txt", root / "eval" / "reproduce_released_float64.txt")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rp.main([*argv[:1], "6", *argv[2:]]), 0)
+        summary = (root / "eval" / "pipeline_summary.txt").read_text(encoding="utf-8")
+        self.assertIn("complete: yes", summary)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            self.assertEqual(rp.main([*argv[:1], "6", *argv[2:]]), 0)
+        self.assertIn("pipeline_summary.txt exists and is complete", buffer.getvalue())
+        print("\nsecond run: stages 2-5 skipped; with a stage-1 fixture the summary becomes complete and the next run skips it")
+        # nothing in the summary, the pipeline log or the result files names a clip, a gloss or a participant
+        index = eval_checkpoint.read_index("test", 30)[0]
+        with open(rp.DATA / "csv" / "train.csv", newline="", encoding="utf-8") as f:
+            train_rows = list(csv.DictReader(f))
+        vocab = json.loads(Path(rp.t.VOCAB).read_bytes().decode("utf-8"))
+        forbidden = {r["clip_id"] for r in index} | {r["gloss"] for r in index} | {r["signer"] for r in index} | {r["Participant ID"] for r in train_rows}
+        texts = {"summary": summary, "pipeline log": (root / "train" / "pipeline_log.txt").read_text(encoding="utf-8"),
+                 "pair results": (root / "eval" / "baseline_vs_mirror.txt").read_text(encoding="utf-8"),
+                 "released results": (root / "eval" / "released_float32.txt").read_text(encoding="utf-8")}
+        for name, text in texts.items():
+            words = set(re.findall(r"[A-Za-z0-9_]+", text))
+            found = sorted(w for w in words if w in forbidden or w.lower() in {g.lower() for g in forbidden})
+            ids = sorted(set(re.findall(r"\bP\d+\b", text)))
+            print(f"{name}: names of the 30 evaluated clips, their glosses or any participant found: {found}; participant-like ids: {ids}")
+            self.assertEqual(found, [], name)
+            self.assertEqual(ids, [], name)
+        general = sorted(w for w in set(re.findall(r"[A-Za-z]+", summary)) if w.lower() in {g.lower() for g in vocab})
+        print(f"words of the summary that are also somewhere in the 2731-gloss vocabulary (information; ordinary English words): {general}")
+        self.assertEqual(hashlib.sha256(v1.read_bytes()).hexdigest() if v1.is_file() else None, v1_before, "stgcn_v1.onnx changed")
 
 
 if __name__ == "__main__":

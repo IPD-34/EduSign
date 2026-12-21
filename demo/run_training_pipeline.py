@@ -235,8 +235,7 @@ class Pipeline:
             if not RELEASED.is_file():
                 sys.exit("STOP: the released weights are missing")
             self.eval_dir.mkdir(parents=True, exist_ok=True)
-            command = py("eval_checkpoint.py", "--ckpt", RELEASED, "--dtype", "float64", "--device", self.args.reproduce_device, "--out", path)
-            self.run_command(command + (["--max-clips", str(n_clips)] if n_clips else []))
+            self.run_command(self.reproduce_command(path, n_clips))
         clips, tables = parse_results(path.read_text(encoding="utf-8"))
         got = (clips, tables[0]["default1"], tables[0]["default5"])
         self.log(f"reproduce check: got {got[1]}/{got[0]} top-1 and {got[2]}/{got[0]} top-5; expected {expected[1]}/{expected[0]} and "
@@ -245,6 +244,10 @@ class Pipeline:
             self.log("MISMATCH: the evaluation chain is NOT trusted; the pipeline stops here")
             sys.exit("STOP: the released weights do not reproduce the baseline numbers; the evaluation chain is not trusted (see the log)")
         self.log("reproduce check PASSED")
+
+    def reproduce_command(self, path, n_clips=None):
+        command = py("eval_checkpoint.py", "--ckpt", RELEASED, "--dtype", "float64", "--device", self.args.reproduce_device, "--out", path)
+        return command + (["--max-clips", str(n_clips)] if n_clips else [])
 
     def stage_train(self, stage, resume):
         a = self.args
@@ -264,13 +267,14 @@ class Pipeline:
     def stage_evaluate(self):
         a = self.args
         self.eval_dir.mkdir(parents=True, exist_ok=True)
+        limit = ["--max-clips", str(a.max_clips)] if a.max_clips else []              # tests only: the first N test-signer clips
         pair = self.results_path("baseline_vs_mirror.txt")
         if not pair.is_file():
             self.run_command(py("eval_checkpoint.py", "--ckpt", self.run_folder(2) / "best.pt", "--ckpt-b", self.run_folder(3) / "best.pt",
-                                "--dtype", "float32", "--device", a.device, "--out", pair))
+                                "--dtype", "float32", "--device", a.device, "--out", pair, *limit))
         reference = self.results_path("released_float32.txt")
         if not reference.is_file():
-            self.run_command(py("eval_checkpoint.py", "--ckpt", RELEASED, "--dtype", "float32", "--device", a.device, "--out", reference))
+            self.run_command(py("eval_checkpoint.py", "--ckpt", RELEASED, "--dtype", "float32", "--device", a.device, "--out", reference, *limit))
 
     def stage_export(self):
         self.log("export rule: each variant's best.pt is the epoch with the highest held-out VALIDATION top-1 from training; "
@@ -354,11 +358,16 @@ class Pipeline:
             status, reason = self.status(stage)
             verb = {"skip": "SKIP", "run": "RUN", "resume": "RESUME"}[status]
             lines.append(f"  stage {stage} {STAGE_NAMES[stage]}: {verb} ({reason})")
+            if stage == 1 and status == "run":
+                lines.append("    command: " + " ".join(self.reproduce_command(self.results_path("reproduce_released_float64.txt"))))
+                lines.append(f"    then asserts pooled default top-1 and top-5 equal {expected_baseline()[1:]} of {expected_baseline()[0]} clips ({BASELINE_FILE.name})")
         return lines
 
     def run(self, stages):
         a = self.args
         self.stage = 0
+        if a.max_clips and 1 in stages:
+            sys.exit("STOP: stage 1 compares with the 1,500-clip baseline numbers; do not combine it with --max-clips (a test option)")
         counts = preflight(a.data_dir)
         self.log(f"preflight: {counts['chunks']} finished chunks, {counts['clips']} clips, {counts['held_clips']} held-out clips, "
                  f"{counts['classes']} classes present")
@@ -413,7 +422,7 @@ def parse(argv=None):
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--stages", default="1,2,3,4,5,6", help="for example 2,3")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--max-clips", type=int, help="passed to the training stages only (tests)")
+    parser.add_argument("--max-clips", type=int, help="tests only: passed to the training stages and to the evaluation of stage 4 (first N test-signer clips); not with stage 1")
     parser.add_argument("--out-dir", type=Path, default=WEIGHTS_DIR / "train", help="training folders and the pipeline log")
     parser.add_argument("--data-dir", type=Path, default=DATA / "train_landmarks", help="the finished chunks to train on (the pilot folder for tests)")
     parser.add_argument("--device", default="cuda", choices=["cuda", "cpu"], help="training and the float32 evaluation")
