@@ -43,7 +43,8 @@ export function mountTextToSign(container, { apiBase }) {   // apiBase is "/api"
 - Called when the tab is opened; `destroy()` is called when another tab is selected (the same lifecycle as `mountSignToText`). `mountTextToSign` may be `async`.
 - If the file is missing, fails to load, or `mountTextToSign` throws, the tab shows a plain message and the "Sign -> text" tab keeps working. An error you throw
   should have a short message a person can read: it is shown as "Text -> sign could not start: <message>".
-- Talk to the server only through `apiBase` (relative URLs, e.g. `fetch(apiBase + "/lookup?q=" + encodeURIComponent(word))`): the CSP allows only this origin.
+- Talk to the server only through `apiBase` (relative URLs, e.g. `fetch(apiBase + "/lookup?text=" + encodeURIComponent(word))`): the CSP allows only this origin.
+  The name of the query parameter is the text-to-sign server's choice; the proxy passes the query string through unchanged.
 - Do not touch the camera. Do not store anything. Nothing from the dataset goes in a committed file.
 
 ### The two endpoints (a proxy in `serve.mjs` to your Python server)
@@ -56,37 +57,8 @@ export function mountTextToSign(container, { apiBase }) {   // apiBase is "/api"
 | `GET /api/sign/<id>` | `GET /api/sign/<id re-encoded>` | no query string is forwarded |
 
 - `<id>` is a string like `<digits>-<NAME> <n>` with a space, so it arrives as `%20`. The server decodes it ONCE, then accepts only
-  `^[0-9]{1,30}-[A-Za-z0-9 _'.()-]{1,100}# Web integration notes (for the P2 / text-to-sign teammate)
-
-Everything here is read from the code in `web/`. Local only: nothing is hosted.
-
-## Run it
-
-`node web/serve.mjs [port]` (default 8137) listens on 127.0.0.1 only and refuses any other host name or any method but GET and HEAD.
-Pages: `http://127.0.0.1:8137/app.html` (the two-tab shell), `live.html` (sign to text alone), `extract.html` and `batch.html` (offline landmark extraction).
-
-## Mounting a tab
-
-`js/tabs.js` (wired by `js/app.js`) is the example. A tab is a function that puts something in the panel `<div>` and gives back a way to take it away.
-
-```js
-import { mountSignToText } from "./live.js";
-const page = mountSignToText(document.getElementById("panel"));   // options: none are defined yet
-await page.destroy();                                              // when another tab is selected
-```
-
-- `mountSignToText(container, options)` builds its own markup inside `container`, returns `{ destroy() }`, and throws an `Error` if
-  `window.Holistic` is missing: the host page must have `<script src="mediapipe/holistic.js"></script>` (a classic script) before the module runs.
-- The host page must have the import map `<script type="importmap">{"imports":{"onnxruntime-web":"/ort/ort.wasm.min.mjs"}}</script>`,
-  copied byte for byte (the CSP allows that one inline script by its hash; see below).
-- Mount into an empty container. `destroy()` removes only the markup the component made, so the host can show something else afterwards.
-- Only one mounted sign-to-text page at a time: they would share the one camera and the SPACE key (a `keydown`/`keyup` listener on `document`).
-- A new mount loads the model again and asks for the camera again (the "Start camera" button).
-- If another tab is selected while an old page is still letting go, wait for the promise `destroy()` returned before mounting again (`app.js` does).
-- A component for the other tab can follow the same shape: `mount(container)` returns `{ destroy() }`; it must give back everything it takes.
-- Styles: the component's CSS is `live.css` (classes under `.sign-to-text`); the tab shell's is `app.css`.
-
- (the constant `SIGN_ID_PATTERN` in `serve.mjs`) and forwards it with `encodeURIComponent`. It answers **400**
+  `^[0-9]{1,30}-[A-Za-z0-9 _'.()-]{1,100}$` (the constant `SIGN_ID_PATTERN` in `serve.mjs`) and forwards it with `encodeURIComponent`
+  (a segment that is empty or longer than 400 characters is refused before it is decoded). It answers **400**
   (and asks your server nothing) if the decoded id contains `/`, `\`, `%` (a second round of encoding), `..` or a control character, or does not match.
   In the browser, build the URL with `apiBase + "/sign/" + encodeURIComponent(id)` (once).
 - Everything else under `/api/` is 404; a method other than GET is 405.
