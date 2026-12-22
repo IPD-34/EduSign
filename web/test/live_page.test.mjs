@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { fileFor, start, HEADERS } from "../serve.mjs";
 
@@ -112,4 +112,22 @@ test("live.js: buttons, tip, live regions, labels and focus for someone who has 
   assert.doesNotMatch(code, /\.disabled = false/, "the buttons are set from controlStates only");
   assert.doesNotMatch(code, /STOPPED/, "errors are shown through describeFailure, with a suggested action");
   assert.match(code, /showError\(describeFailure\(stage, error\)\)/);
+});
+
+// The module of the "Text -> sign" tab (WEB_INTEGRATION.md): checked only once the file exists; until then this test is skipped.
+const TEXT2SIGN = new URL("../js/text2sign.js", import.meta.url);
+test("text2sign.js (when present)", { skip: existsSync(TEXT2SIGN) ? false : "web/js/text2sign.js does not exist yet" }, () => {
+  const code = read("../js/text2sign.js");
+  assert.doesNotMatch(code, /https?:\/\/|\/\/[a-z0-9.-]+\.[a-z]{2,}/i, "relative requests only: no address, no host name");
+  assert.doesNotMatch(code, /console\.|localStorage|sessionStorage|indexedDB|XMLHttpRequest|WebSocket|sendBeacon|MediaRecorder|toDataURL|toBlob|createObjectURL|\.download\b|showSaveFilePicker|caches\./);
+  assert.doesNotMatch(code, /style=|onclick|eval\(|<script/, "the CSP blocks inline styles, handlers, eval and inline scripts");
+  const calls = [...code.matchAll(/fetch\(/g)];
+  assert.equal(calls.length, 2, "exactly two fetch( calls: lookup and sign");
+  const allowed = [/^apiBase\s*\+\s*["']\/lookup\?text=/, /^apiBase\s*\+\s*["']\/sign\//, /^`\$\{apiBase\}\/lookup\?text=/, /^`\$\{apiBase\}\/sign\//];
+  for (const call of calls) {
+    const argument = code.slice(call.index + call[0].length).trimStart();
+    assert.ok(allowed.some((pattern) => pattern.test(argument)), `a fetch argument does not start with apiBase + "/lookup?text=" or apiBase + "/sign/": ${argument.slice(0, 40)}`);
+  }
+  assert.ok(code.includes("export function mountTextToSign("), "the exported function the tab calls");
+  assert.match(code, /destroy/, "the handle it returns must have destroy");
 });
