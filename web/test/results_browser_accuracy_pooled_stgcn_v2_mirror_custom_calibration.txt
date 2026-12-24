@@ -1,0 +1,35 @@
+TOP-1 ACCURACY ON BROWSER LANDMARKS AGAINST PYTHON LANDMARKS, PAIRED, SAME CLIPS, POOLED (G4, browser half)
+
+clips pooled: 995 (browser_all: 299; browser_extra: 696); clips in browser_extra without Python landmarks: 0
+SHA256 of the ONNX file: 8f21b995d0380dbd32b1d1104d639043c49a965bdac8bb426f2d55c2d00bc65e
+SHA256 of web/js/model.js: 20ab1cc33da72a8ac185d04411b24a1e99bb2efaa7819901f39efb6b46b8a7e3; web/js/preprocess.js: 14acd999bbf4224db07477c97b3f133fd04f424f393db7a2477862acfc14cdf8
+SHA256 of web/test/accuracy_browser_vs_python_pooled.mjs: 9f368441f7be7d1464216cbf26e7a4e7741b398dc7f7e39256d96eb0e90f2a6a
+Python landmarks: data/poses and data/test_signers/poses (first 75 points). True gloss: data/csv/test.csv.
+NON-DEFAULT MODEL FILES: ONNX stgcn_v2_mirror.onnx; calibration calibration_v2_mirror.json (default), calibration_v2_mirror_mirror.json (mirror), SHA256 cf0f4ba50ab04357abb10072cfafc0af786c4b6b8bd631b201ad427c49133462 and 79e8d4599dcaf635a69d8892f473995ac30c55a59f52c324c38efc5eed01814e.
+Difference = browser minus Python, in points. CI: 2000 bootstrap resamples of the clips, seed 42, percentiles 2.5 and 97.5.
+
+--- default ---
+clips pooled: 995
+top-1 accuracy, Python landmarks:  60.80% (605/995)
+top-1 accuracy, browser landmarks: 61.11% (608/995)
+difference: 0.30 points, 95% CI [-1.41, 2.11]
+discordant: Python right and browser wrong 38; browser right and Python wrong 41
+top-1 agreement: 83.72% (833/995)
+mean top-5 overlap: 4.05 of 5
+logit difference |a - b|, all classes and clips: mean 3.571, 95th percentile 10.943
+Unsure flag agreement: 86.83% (864/995)
+no hand detected: Python 0, browser 0 (counted as wrong)
+G4 PASS: |difference| 0.30 points (limit 2.0), 95% CI [-1.41, 2.11]; the interval reaches beyond 2 points: TOO WIDE to rule out a difference larger than 2 points
+
+--- mirror ---
+clips pooled: 995
+top-1 accuracy, Python landmarks:  61.01% (607/995)
+top-1 accuracy, browser landmarks: 61.71% (614/995)
+difference: 0.70 points, 95% CI [-1.01, 2.31]
+discordant: Python right and browser wrong 33; browser right and Python wrong 40
+top-1 agreement: 84.72% (843/995)
+mean top-5 overlap: 4.06 of 5
+logit difference |a - b|, all classes and clips: mean 3.517, 95th percentile 10.748
+Unsure flag agreement: 87.54% (871/995)
+no hand detected: Python 0, browser 0 (counted as wrong)
+G4 PASS: |difference| 0.70 points (limit 2.0), 95% CI [-1.01, 2.31]; the interval reaches beyond 2 points: TOO WIDE to rule out a difference larger than 2 points

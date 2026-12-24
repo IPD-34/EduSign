@@ -1,0 +1,25 @@
+CALIBRATION FIT ON THE VALIDATION CLIPS (aggregate numbers only: no clip, gloss or participant name)
+
+checkpoint: best.pt, SHA256 2bac4034320edb0ec039d5ef149f45c7f55d867875c54a3c163cef5d97ad25bd; format: plain state dict, 172 tensors, stored as torch.float32; not the released file: taken as a train_stgcn.py checkpoint
+validation clips 1000 from 6 validation signers (data\val_calib\sample.csv); dtype float32; device cpu
+default = one pass; mirror V2 = (original + mirrored logits) / 2; hand coverage of the original landmarks in both
+
+--- default mode ---
+clips 1000; val top-1 653/1000 = 65.30%, top-5 880/1000 = 88.00%
+temperature     2.0572361950586706
+min_coverage    0.524
+conf_threshold  0.48289507980122054
+ECE (15 bins) before scaling (T=1): 0.1993; after scaling (fitted T): 0.0393
+threshold rule: 70.0% of the clips have calibrated confidence >= conf_threshold (the rule aims at 70%); top-1 among them 78.29%
+clips with hand coverage below min_coverage: 75.2%
+
+--- mirror V2 ---
+clips 1000; val top-1 704/1000 = 70.40%, top-5 921/1000 = 92.10%
+temperature     1.8466615430627358
+min_coverage    0.453
+conf_threshold  0.5478471145132473
+ECE (15 bins) before scaling (T=1): 0.1530; after scaling (fitted T): 0.0445
+threshold rule: 70.0% of the clips have calibrated confidence >= conf_threshold (the rule aims at 70%); top-1 among them 82.43%
+clips with hand coverage below min_coverage: 49.9%
+
+wrote calibration_v2_baseline.json (default mode), calibration_v2_baseline_mirror.json (mirror V2) and this report
